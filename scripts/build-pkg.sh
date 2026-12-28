@@ -92,6 +92,15 @@ export LDFLAGS="${LDFLAGS:--L${SYSROOT}/usr/lib -Wl,-rpath-link,${SYSROOT}/usr/l
 pushd "$SRCDIR" >/dev/null
 echo ">>> Running build() ..."
 build
+
+# Patch generated GNU libtool scripts so DESTDIR relinking uses $SYSROOT instead of host -L/usr/lib
+find "$SRCDIR" -name libtool -type f -exec sed -i \
+    -e 's|^hardcode_libdir_flag_spec=.*|hardcode_libdir_flag_spec=""|g' \
+    -e 's|^runpath_var=LD_RUN_PATH|runpath_var=DIE_RPATH_DIE|g' \
+    -e "s|^lt_sysroot=.*|lt_sysroot=\"${SYSROOT}\"|g" \
+    -e "s|add_dir=\"-L\\\$libdir\"|add_dir=\"-L${SYSROOT}\\\$libdir\"|g" \
+    {} +
+
 echo ">>> Running package() ..."
 package
 popd >/dev/null

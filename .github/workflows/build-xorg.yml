@@ -65,6 +65,8 @@ jobs:
           fi
           tar -xJf "build/buildroot-${BR_VERSION}.tar.xz" -C build
           export BR2_DL_DIR="$PWD/build/dl"
+          # Work around openbox 3.6.1 install-sh parallel mkdir race in etc/xdg/openbox
+          sed -i '1i OPENBOX_MAKE = $(MAKE1)' "build/buildroot-${BR_VERSION}/package/openbox/openbox.mk"
           cp xorg/xorg_defconfig build/br-out/.config
           make -C "build/buildroot-${BR_VERSION}" O="$PWD/build/br-out" olddefconfig
           make -C "build/buildroot-${BR_VERSION}" O="$PWD/build/br-out"

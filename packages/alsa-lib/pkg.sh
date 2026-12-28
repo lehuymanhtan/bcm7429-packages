@@ -9,6 +9,7 @@ SOURCE_URL="https://www.alsa-project.org/files/pub/lib/alsa-lib-${PKGVER}.tar.bz
 build() {
     ./configure \
         --host=mipsel-linux \
+        --with-sysroot="$SYSROOT" \
         --prefix=/usr \
         --disable-python \
         --disable-old-symbols \
