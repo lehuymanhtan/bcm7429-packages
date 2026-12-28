@@ -1,0 +1,19 @@
+PKGNAME="tmux"
+PKGVER="3.5a"
+PKGREL="1"
+PKG_SECTION="utils"
+PKGDESC="Terminal multiplexer"
+DEPENDS="bcm7429-core, libevent, ncurses"
+BUILD_DEPENDS="libevent ncurses"
+SOURCE_URL="https://github.com/tmux/tmux/releases/download/${PKGVER}/tmux-${PKGVER}.tar.gz"
+
+build() {
+    ./configure \
+        --host=mipsel-linux \
+        --prefix=/usr
+    make -j"$(nproc)"
+}
+
+package() {
+    make DESTDIR="$PKGDIR" install
+}

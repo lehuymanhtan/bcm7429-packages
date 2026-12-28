@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Arch PKGBUILD-style cross-compiler & .ipk packer for BCM7429 (mips32el)
+# Usage: ./scripts/build-pkg.sh <pkg_name> [feed_dir] [staging_dir]
+
+PKG_NAME="${1:?Usage: $0 <pkg_name> [feed_dir] [staging_dir]}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PKG_RECIPE_DIR="$REPO_ROOT/packages/$PKG_NAME"
+FEED_DIR="${2:-$REPO_ROOT/out/v1/mips32el}"
+STAGING_DIR="${3:-$REPO_ROOT/out/v1/staging}"
+WORK_ROOT="${WORK_DIR:-$REPO_ROOT/build}/$PKG_NAME"
+OPKG_ARCH="${OPKG_ARCH:-mips32el}"
+SYSROOT="${SYSROOT:-$(${CC:-mipsel-linux-gcc} -print-sysroot)}"
+
+if [[ ! -f "$PKG_RECIPE_DIR/pkg.sh" ]]; then
+    echo "ERROR: Package recipe not found: $PKG_RECIPE_DIR/pkg.sh" >&2
+    exit 1
+fi
+
+# Reset recipe variables before sourcing
+PKGNAME=""
+PKGVER=""
+PKGREL="1"
+PKGDESC=""
+DEPENDS="bcm7429-core"
+BUILD_DEPENDS=""
+CONFFILES=""
+SOURCE_URL=""
+SOURCE_DIR=""
+PKG_SECTION="misc"
+
+# shellcheck source=/dev/null
+source "$PKG_RECIPE_DIR/pkg.sh"
+
+PKGNAME="${PKGNAME:-$PKG_NAME}"
+FULL_VER="${PKGVER}-${PKGREL}"
+
+echo "================================================================"
+echo "  Building ${PKGNAME} ${FULL_VER} (${OPKG_ARCH})"
+echo "================================================================"
+
+mkdir -p "$FEED_DIR" "$STAGING_DIR"
+rm -rf "$WORK_ROOT"
+mkdir -p "$WORK_ROOT"/{src,pkg}
+
+# 1. Stage BUILD_DEPENDS headers & libs into SDK sysroot
+for dep in $BUILD_DEPENDS; do
+    dep_tar="$STAGING_DIR/${dep}-dev.tar.xz"
+    if [[ -f "$dep_tar" ]]; then
+        echo ">>> Staging build dependency into sysroot: ${dep}"
+        tar -xJf "$dep_tar" -C "$SYSROOT"
+    else
+        echo "ERROR: Required build dependency staging tarball missing: $dep_tar" >&2
+        exit 1
+    fi
+done
+
+# 2. Download and extract source tarball
+if [[ -n "$SOURCE_URL" ]]; then
+    TAR_FILE="$WORK_ROOT/$(basename "$SOURCE_URL")"
+    echo ">>> Downloading ${SOURCE_URL} ..."
+    curl -fL --retry 3 -o "$TAR_FILE" "$SOURCE_URL"
+    echo ">>> Extracting $(basename "$TAR_FILE") ..."
+    tar -xf "$TAR_FILE" -C "$WORK_ROOT/src"
+fi
+
+if [[ -n "$SOURCE_DIR" ]]; then
+    SRCDIR="$WORK_ROOT/src/$SOURCE_DIR"
+else
+    SRCDIR="$(find "$WORK_ROOT/src" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+fi
+SRCDIR="${SRCDIR:-$WORK_ROOT/src}"
+PKGDIR="$WORK_ROOT/pkg"
+
+# 3. Apply optional per-package patches
+if [[ -d "$PKG_RECIPE_DIR/patches" ]]; then
+    for p in "$PKG_RECIPE_DIR"/patches/*.patch; do
+        [[ -f "$p" ]] || continue
+        echo ">>> Applying patch: $(basename "$p")"
+        patch -d "$SRCDIR" -p1 < "$p"
+    done
+fi
+
+# 4. Run build() and package()
+export SRCDIR PKGDIR SYSROOT PKGNAME PKGVER PKGREL OPKG_ARCH
+export CFLAGS="${CFLAGS:--O2 -pipe}"
+export CXXFLAGS="${CXXFLAGS:--O2 -pipe}"
+export CPPFLAGS="${CPPFLAGS:--I${SYSROOT}/usr/include}"
+export LDFLAGS="${LDFLAGS:--L${SYSROOT}/usr/lib -Wl,-rpath-link,${SYSROOT}/usr/lib}"
+
+pushd "$SRCDIR" >/dev/null
+echo ">>> Running build() ..."
+build
+echo ">>> Running package() ..."
+package
+popd >/dev/null
+
+# 5. Export -dev staging tarball (headers, pkgconfig, linkable libs) for downstream packages
+STAGE_PATHS=()
+[[ -d "$PKGDIR/usr/include" ]]       && STAGE_PATHS+=("usr/include")
+[[ -d "$PKGDIR/usr/lib" ]]           && STAGE_PATHS+=("usr/lib")
+[[ -d "$PKGDIR/usr/share/aclocal" ]] && STAGE_PATHS+=("usr/share/aclocal")
+
+if (( ${#STAGE_PATHS[@]} > 0 )); then
+    # Only create staging tarball if headers, pkgconfig, or shared/static libs exist
+    if find "$PKGDIR/usr" -maxdepth 3 \( -name '*.h' -o -name '*.pc' -o -name '*.so*' -o -name '*.a' \) 2>/dev/null | grep -q .; then
+        echo ">>> Exporting staging tarball: ${PKGNAME}-dev.tar.xz"
+        tar -cJf "$STAGING_DIR/${PKGNAME}-dev.tar.xz" -C "$PKGDIR" "${STAGE_PATHS[@]}"
+        # Also stage immediately into current SYSROOT for subsequent builds in this run
+        tar -xJf "$STAGING_DIR/${PKGNAME}-dev.tar.xz" -C "$SYSROOT"
+    fi
+fi
+
+# 6. Trim dev/doc bloat from runtime .ipk
+rm -rf \
+    "$PKGDIR/usr/include" \
+    "$PKGDIR/usr/lib/pkgconfig" \
+    "$PKGDIR/usr/share/man" \
+    "$PKGDIR/usr/share/doc" \
+    "$PKGDIR/usr/share/info" \
+    "$PKGDIR/usr/share/aclocal" \
+    "$PKGDIR/usr/share/gtk-doc"
+find "$PKGDIR" -type f \( -name '*.a' -o -name '*.la' \) -delete 2>/dev/null || true
+
+# 7. Strip MIPS32 ELF binaries and shared libraries
+echo ">>> Stripping MIPS32 ELF binaries ..."
+while IFS= read -r -d '' f; do
+    if file -b "$f" | grep -q "ELF 32-bit LSB"; then
+        "${STRIP:-mipsel-linux-strip}" --strip-unneeded "$f" 2>/dev/null || true
+    fi
+done < <(find "$PKGDIR" -type f -print0)
+
+# 8. Write opkg CONTROL metadata
+mkdir -p "$PKGDIR/CONTROL"
+cat > "$PKGDIR/CONTROL/control" <<EOF
+Package: ${PKGNAME}
+Version: ${FULL_VER}
+Architecture: ${OPKG_ARCH}
+Section: ${PKG_SECTION}
+Priority: optional
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+Depends: ${DEPENDS}
+Description: ${PKGDESC}
+EOF
+
+if [[ -n "$CONFFILES" ]]; then
+    : > "$PKGDIR/CONTROL/conffiles"
+    for cf in $CONFFILES; do
+        echo "$cf" >> "$PKGDIR/CONTROL/conffiles"
+    done
+fi
+
+for hook in preinst postinst prerm postrm; do
+    if [[ -f "$PKG_RECIPE_DIR/$hook" ]]; then
+        install -m 0755 "$PKG_RECIPE_DIR/$hook" "$PKGDIR/CONTROL/$hook"
+    fi
+done
+
+# 9. Remove superseded .ipk versions and pack new .ipk
+rm -f "$FEED_DIR/${PKGNAME}_"*_"${OPKG_ARCH}.ipk"
+opkg-build -o 0 -g 0 "$PKGDIR" "$FEED_DIR"
+
+echo ">>> Built: $(ls -lh "$FEED_DIR/${PKGNAME}_${FULL_VER}_${OPKG_ARCH}.ipk")"

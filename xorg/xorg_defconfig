@@ -1,0 +1,43 @@
+# Exact same architecture & Bootlin toolchain as bcm7429-os (100% ABI match)
+BR2_mipsel=y
+# BR2_MIPS_SOFT_FLOAT is not set
+BR2_TOOLCHAIN_EXTERNAL=y
+BR2_TOOLCHAIN_EXTERNAL_BOOTLIN=y
+BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_MIPS32EL_GLIBC_STABLE=y
+
+# eudev required by xf86-input-evdev (packaged as eudev.ipk for USB kbd/mouse hotplug)
+BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
+BR2_INIT_BUSYBOX=y
+
+# Match base OS core libraries so Buildroot links against identical versions
+BR2_PACKAGE_ZLIB=y
+BR2_PACKAGE_XZ=y
+BR2_PACKAGE_ZSTD=y
+BR2_PACKAGE_OPENSSL=y
+
+# Modular X.Org X11R7 stack (each library, driver, app & font split into its own .ipk)
+BR2_PACKAGE_XORG7=y
+BR2_PACKAGE_XSERVER_XORG_SERVER=y
+BR2_PACKAGE_XSERVER_XORG_SERVER_MODULAR=y
+BR2_PACKAGE_XDRIVER_XF86_VIDEO_FBDEV=y
+BR2_PACKAGE_XDRIVER_XF86_INPUT_EVDEV=y
+
+# X11 utilities & keyboard layouts
+BR2_PACKAGE_XAPP_XINIT=y
+BR2_PACKAGE_XAPP_XAUTH=y
+BR2_PACKAGE_XAPP_XRANDR=y
+BR2_PACKAGE_XAPP_XRDB=y
+BR2_PACKAGE_XAPP_XSETROOT=y
+BR2_PACKAGE_XAPP_XKBCOMP=y
+BR2_PACKAGE_XKEYBOARD_CONFIG=y
+
+# Fonts, Window Manager & Terminal
+BR2_PACKAGE_DEJAVU=y
+BR2_PACKAGE_DEJAVU_MONO=y
+BR2_PACKAGE_DEJAVU_SANS=y
+BR2_PACKAGE_DEJAVU_SERIF=y
+BR2_PACKAGE_OPENBOX=y
+BR2_PACKAGE_XTERM=y
+
+# No rootfs images needed (we pack individual .ipk packages from output/target)
+# BR2_TARGET_ROOTFS_TAR is not set

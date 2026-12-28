@@ -1,0 +1,89 @@
+name: Build & Publish opkg Packages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/**"
+      - "scripts/**"
+      - ".github/workflows/build.yml"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "Space-separated package names to build, or 'all'"
+        required: true
+        default: "all"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/lehuymanhtan/bcm7429-sdk:latest
+
+    steps:
+      - name: Checkout main recipes
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Restore existing gh-pages feed (if present)
+        run: |
+          mkdir -p out/v1/mips32el out/v1/staging
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            echo ">>> Fetching existing gh-pages feed ..."
+            git clone --depth 1 --branch gh-pages "https://github.com/${GITHUB_REPOSITORY}.git" /tmp/gh-pages
+            if [[ -d /tmp/gh-pages/v1 ]]; then
+              cp -a /tmp/gh-pages/v1/. out/v1/
+            fi
+            rm -rf /tmp/gh-pages
+          else
+            echo ">>> No existing gh-pages branch; will build all packages."
+          fi
+
+      - name: Determine packages to build
+        id: detect
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            PKGS="${{ inputs.packages }}"
+          elif [[ ! -f out/v1/mips32el/Packages ]]; then
+            PKGS="all"
+          else
+            CHANGED="$(git diff --name-only HEAD~1 HEAD -- packages/ 2>/dev/null | cut -d/ -f2 | sort -u | tr '\n' ' ' | xargs || true)"
+            if [[ -z "$CHANGED" ]]; then
+              PKGS="all"
+            else
+              PKGS="$CHANGED"
+            fi
+          fi
+          echo "packages=${PKGS}" >> "$GITHUB_OUTPUT"
+          echo ">>> Packages scheduled to build: ${PKGS}"
+
+      - name: Cross-compile packages & regenerate opkg index
+        run: |
+          chmod +x scripts/build-pkg.sh scripts/build-repo.sh
+          ./scripts/build-repo.sh ${{ steps.detect.outputs.packages }}
+
+      - name: Upload built opkg feed artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bcm7429-opkg-feed
+          path: out/v1/mips32el/
+
+      - name: Deploy feed to gh-pages (orphan single commit)
+        if: github.event_name != 'pull_request'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./out
+          publish_branch: gh-pages
+          force_orphan: true
+          commit_message: "Publish opkg feed (${{ steps.detect.outputs.packages }})"

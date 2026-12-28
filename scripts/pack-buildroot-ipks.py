@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""
+Split Buildroot target packages into individual opkg .ipk files with
+automatic ELF DT_NEEDED -> opkg Depends resolution.
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# Packages already shipped by bcm7429-os or handled by packages/<name>/pkg.sh
+SKIP_BR_PREFIXES = (
+    "host-",
+    "skeleton",
+    "toolchain",
+)
+SKIP_BR_EXACT = {
+    "busybox",
+    "initscripts",
+    "ifupdown-scripts",
+    "urandom-scripts",
+    "makedevs",
+    "mkpasswd",
+    "libzlib",
+    "zlib",
+    "xz",
+    "zstd",
+    "libopenssl",
+    "openssl",
+    "ca-certificates",
+    "libcurl",
+    "libarchive",
+    "opkg",
+    "e2fsprogs",
+    "openssh",
+    "ncurses",
+}
+
+# Shared libraries provided by bcm7429-core / base OS / CLI packages
+BASE_SONAME_TO_PKG = {
+    "libc.so.6": "bcm7429-core",
+    "libm.so.6": "bcm7429-core",
+    "libdl.so.2": "bcm7429-core",
+    "libpthread.so.0": "bcm7429-core",
+    "librt.so.1": "bcm7429-core",
+    "libutil.so.1": "bcm7429-core",
+    "libcrypt.so.1": "bcm7429-core",
+    "libresolv.so.2": "bcm7429-core",
+    "libgcc_s.so.1": "bcm7429-core",
+    "libstdc++.so.6": "bcm7429-core",
+    "ld.so.1": "bcm7429-core",
+    "libz.so.1": "zlib",
+    "liblzma.so.5": "xz",
+    "libzstd.so.1": "zstd",
+    "libssl.so.3": "openssl",
+    "libcrypto.so.3": "openssl",
+    "libncursesw.so.6": "ncurses",
+    "libncurses.so.6": "ncurses",
+    "libtinfow.so.6": "ncurses",
+    "libtinfo.so.6": "ncurses",
+}
+
+
+def normalize_pkg_name(br_name: str) -> str:
+    """Convert Buildroot x11r7 names to clean Arch/Debian-style opkg names."""
+    name = br_name
+    for prefix in (
+        "xlib_",
+        "xapp_",
+        "xdriver_",
+        "xserver_",
+        "xfont_",
+        "xdata_",
+        "xutil_",
+        "xproto_",
+    ):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+            break
+    if name == "dejavu":
+        return "fonts-dejavu"
+    return name.lower().replace("_", "-")
+
+
+def parse_files_list(list_path: Path, br_name: str) -> list[str]:
+    prefix = f"{br_name},."
+    files: list[str] = []
+    with list_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.rstrip("\n")
+            if line.startswith(prefix):
+                rel = line[len(prefix):]
+                if rel.startswith("/"):
+                    files.append(rel)
+    return sorted(set(files))
+
+
+def is_elf(path: Path) -> bool:
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        with path.open("rb") as fh:
+            return fh.read(4) == b"\x7fELF"
+    except OSError:
+        return False
+
+
+def get_elf_needed_and_soname(path: Path, readelf: str) -> tuple[list[str], str | None]:
+    needed: list[str] = []
+    soname: str | None = None
+    try:
+        out = subprocess.check_output(
+            [readelf, "-d", str(path)],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+    except subprocess.CalledProcessError:
+        return needed, soname
+    for line in out.splitlines():
+        m_need = re.search(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]", line)
+        if m_need:
+            needed.append(m_need.group(1))
+        m_so = re.search(r"\(SONAME\)\s+Library soname:\s+\[([^\]]+)\]", line)
+        if m_so:
+            soname = m_so.group(1)
+    return needed, soname
+
+
+def copy_entry(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists() or dst.is_symlink():
+        if dst.is_dir() and not dst.is_symlink():
+            return
+        dst.unlink()
+    if src.is_symlink():
+        os.symlink(os.readlink(src), dst)
+    elif src.is_file():
+        shutil.copy2(src, dst)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--br-out", required=True, type=Path)
+    ap.add_argument("--feed-dir", required=True, type=Path)
+    ap.add_argument("--extra-fbdev-conf", type=Path)
+    ap.add_argument("--arch", default="mips32el")
+    ap.add_argument("--readelf", default="mipsel-linux-readelf")
+    ap.add_argument("--strip", default="mipsel-linux-strip")
+    args = ap.parse_args()
+
+    build_dir = args.br_out / "build"
+    target_dir = args.br_out / "target"
+    args.feed_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Discover all non-base Buildroot target packages
+    packages: dict[str, dict] = {}
+    for list_file in sorted(build_dir.glob("*/.files-list.txt")):
+        dir_name = list_file.parent.name
+        if any(dir_name.startswith(p) for p in SKIP_BR_PREFIXES):
+            continue
+        # Extract exact Buildroot package name from first line of .files-list.txt
+        br_name = None
+        with list_file.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if "," in line:
+                    br_name = line.split(",", 1)[0]
+                    break
+        if not br_name or br_name in SKIP_BR_EXACT:
+            continue
+        if any(br_name.startswith(p) for p in SKIP_BR_PREFIXES):
+            continue
+
+        version = dir_name[len(br_name) + 1:] if dir_name.startswith(br_name + "-") else "1.0"
+        # opkg versions must start with a digit
+        if not version or not version[0].isdigit():
+            version = f"0.{version}"
+        version = re.sub(r"[^0-9A-Za-z.+~:-]", ".", version)
+
+        files = parse_files_list(list_file, br_name)
+        existing_files = [
+            f for f in files
+            if (target_dir / f.lstrip("/")).exists() or (target_dir / f.lstrip("/")).is_symlink()
+        ]
+        if not existing_files:
+            continue
+
+        opkg_name = normalize_pkg_name(br_name)
+        packages[opkg_name] = {
+            "br_name": br_name,
+            "version": version,
+            "files": existing_files,
+            "needed": set(),
+            "conffiles": [],
+        }
+
+    # 2. Build SONAME -> opkg package ownership map & collect DT_NEEDED
+    soname_map = dict(BASE_SONAME_TO_PKG)
+    for opkg_name, info in packages.items():
+        for rel in info["files"]:
+            p = target_dir / rel.lstrip("/")
+            base = p.name
+            if ".so" in base:
+                soname_map.setdefault(base, opkg_name)
+            if is_elf(p):
+                needed, soname = get_elf_needed_and_soname(p, args.readelf)
+                if soname:
+                    soname_map[soname] = opkg_name
+                info["needed"].update(needed)
+
+    # Extra runtime (non-ELF) dependencies for X.Org usability
+    EXTRA_RUNTIME_DEPS = {
+        "xorg-server": ["xkbcomp", "xkeyboard-config"],
+        "xinit": ["xorg-server", "xauth"],
+        "xf86-video-fbdev": ["xorg-server"],
+        "xf86-input-evdev": ["xorg-server", "eudev"],
+        "openbox": ["fonts-dejavu"],
+        "xterm": ["fonts-dejavu", "ncurses"],
+    }
+
+    # 3. Pack each individual package as its own .ipk
+    packed: list[str] = []
+    for opkg_name, info in sorted(packages.items()):
+        deps = {"bcm7429-core"}
+        for lib in info["needed"]:
+            owner = soname_map.get(lib)
+            if owner and owner != opkg_name:
+                deps.add(owner)
+        for extra in EXTRA_RUNTIME_DEPS.get(opkg_name, []):
+            if extra in packages or extra in ("ncurses",):
+                deps.add(extra)
+
+        with tempfile.TemporaryDirectory(prefix=f"ipk-{opkg_name}-") as tmp:
+            pkgdir = Path(tmp) / "pkg"
+            pkgdir.mkdir()
+            for rel in info["files"]:
+                src = target_dir / rel.lstrip("/")
+                dst = pkgdir / rel.lstrip("/")
+                if src.is_dir() and not src.is_symlink():
+                    dst.mkdir(parents=True, exist_ok=True)
+                else:
+                    copy_entry(src, dst)
+                    if is_elf(dst):
+                        subprocess.run(
+                            [args.strip, "--strip-unneeded", str(dst)],
+                            stderr=subprocess.DEVNULL,
+                            check=False,
+                        )
+
+            # Inject BCM7429 fbdev xorg.conf.d drop-in into xf86-video-fbdev
+            if opkg_name == "xf86-video-fbdev" and args.extra_fbdev_conf and args.extra_fbdev_conf.is_file():
+                conf_dst = pkgdir / "etc/X11/xorg.conf.d/10-bcm7429-fbdev.conf"
+                conf_dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(args.extra_fbdev_conf, conf_dst)
+                info["conffiles"].append("/etc/X11/xorg.conf.d/10-bcm7429-fbdev.conf")
+
+            ctrl_dir = pkgdir / "CONTROL"
+            ctrl_dir.mkdir()
+            full_ver = f"{info['version']}-1"
+            (ctrl_dir / "control").write_text(
+                f"Package: {opkg_name}\n"
+                f"Version: {full_ver}\n"
+                f"Architecture: {args.arch}\n"
+                f"Section: x11\n"
+                f"Priority: optional\n"
+                f"Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>\n"
+                f"Depends: {', '.join(sorted(deps))}\n"
+                f"Description: {opkg_name} (split X11/desktop package for BCM7429)\n",
+                encoding="utf-8",
+            )
+            if info["conffiles"]:
+                (ctrl_dir / "conffiles").write_text(
+                    "\n".join(info["conffiles"]) + "\n", encoding="utf-8"
+                )
+
+            for old in args.feed_dir.glob(f"{opkg_name}_*_{args.arch}.ipk"):
+                old.unlink()
+            subprocess.run(
+                ["opkg-build", "-o", "0", "-g", "0", str(pkgdir), str(args.feed_dir)],
+                check=True,
+            )
+            packed.append(opkg_name)
+
+    # 4. Pack Arch-style `xorg` meta-package pulling the working X11 stack
+    meta_deps = [
+        p for p in (
+            "xorg-server",
+            "xf86-video-fbdev",
+            "xf86-input-evdev",
+            "eudev",
+            "xinit",
+            "xauth",
+            "xrandr",
+            "xrdb",
+            "xsetroot",
+            "xkbcomp",
+            "xkeyboard-config",
+            "fonts-dejavu",
+        )
+        if p in packages
+    ]
+    with tempfile.TemporaryDirectory(prefix="ipk-xorg-meta-") as tmp:
+        pkgdir = Path(tmp) / "pkg"
+        ctrl_dir = pkgdir / "CONTROL"
+        ctrl_dir.mkdir(parents=True)
+        (ctrl_dir / "control").write_text(
+            f"Package: xorg\n"
+            f"Version: 1.0-1\n"
+            f"Architecture: all\n"
+            f"Section: x11\n"
+            f"Priority: optional\n"
+            f"Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>\n"
+            f"Depends: {', '.join(meta_deps)}\n"
+            f"Description: Meta-package for modular X.Org X11 display stack on BCM7429\n",
+            encoding="utf-8",
+        )
+        for old in args.feed_dir.glob("xorg_*_all.ipk"):
+            old.unlink()
+        subprocess.run(
+            ["opkg-build", "-o", "0", "-g", "0", str(pkgdir), str(args.feed_dir)],
+            check=True,
+        )
+
+    print(f">>> Packed {len(packed)} individual X11/desktop .ipk packages + xorg meta-package!")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,112 @@
+name: Build & Publish Split X.Org Desktop Packages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "xorg/**"
+      - "scripts/pack-buildroot-ipks.py"
+      - ".github/workflows/build-xorg.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-xorg:
+    runs-on: ubuntu-latest
+    env:
+      BR_VERSION: "2026.02.3"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install Buildroot & opkg-utils host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio curl file flex gawk git gzip \
+            libncurses-dev patch perl python3 rsync sed tar unzip wget xz-utils zstd
+          git clone --depth 1 https://git.yoctoproject.org/opkg-utils /tmp/opkg-utils
+          sudo install -m 0755 \
+            /tmp/opkg-utils/opkg-build \
+            /tmp/opkg-utils/opkg-make-index \
+            /tmp/opkg-utils/opkg.py \
+            /tmp/opkg-utils/arfile.py \
+            /usr/local/bin/
+          rm -rf /tmp/opkg-utils
+
+      - name: Cache Buildroot tarball & X.Org source downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/buildroot-${{ env.BR_VERSION }}.tar.xz
+            build/dl
+          key: br-xorg-${{ env.BR_VERSION }}-${{ hashFiles('xorg/xorg_defconfig') }}
+          restore-keys: |
+            br-xorg-${{ env.BR_VERSION }}-
+
+      - name: Build modular X.Org + Openbox + Xterm via Buildroot
+        run: |
+          mkdir -p build/dl build/br-out
+          if [[ ! -f "build/buildroot-${BR_VERSION}.tar.xz" ]]; then
+            curl -fL --retry 3 -o "build/buildroot-${BR_VERSION}.tar.xz" \
+              "https://buildroot.org/downloads/buildroot-${BR_VERSION}.tar.xz"
+          fi
+          tar -xJf "build/buildroot-${BR_VERSION}.tar.xz" -C build
+          export BR2_DL_DIR="$PWD/build/dl"
+          cp xorg/xorg_defconfig build/br-out/.config
+          make -C "build/buildroot-${BR_VERSION}" O="$PWD/build/br-out" olddefconfig
+          make -C "build/buildroot-${BR_VERSION}" O="$PWD/build/br-out"
+
+      - name: Restore existing gh-pages feed (if present)
+        run: |
+          mkdir -p out/v1/mips32el out/v1/staging
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git clone --depth 1 --branch gh-pages "https://github.com/${GITHUB_REPOSITORY}.git" /tmp/gh-pages
+            if [[ -d /tmp/gh-pages/v1 ]]; then
+              cp -a /tmp/gh-pages/v1/. out/v1/
+            fi
+            rm -rf /tmp/gh-pages
+          fi
+
+      - name: Split every X.Org library, driver & app into individual .ipk packages
+        run: |
+          HOST_BIN="$PWD/build/br-out/host/bin"
+          python3 scripts/pack-buildroot-ipks.py \
+            --br-out "$PWD/build/br-out" \
+            --feed-dir "$PWD/out/v1/mips32el" \
+            --extra-fbdev-conf "$PWD/xorg/files/10-bcm7429-fbdev.conf" \
+            --readelf "$HOST_BIN/mipsel-linux-readelf" \
+            --strip "$HOST_BIN/mipsel-linux-strip"
+
+          # Export X11 staging headers & pkg-config files for downstream GUI packages
+          STAGING="$PWD/build/br-out/staging"
+          tar -cJf "$PWD/out/v1/staging/xorg-dev.tar.xz" \
+            -C "$STAGING" usr/include usr/lib/pkgconfig
+
+          (
+            cd out/v1/mips32el
+            opkg-make-index -p Packages .
+            gzip -9 -n -c Packages > Packages.gz
+          )
+          ls -lh out/v1/mips32el | tail -n 30
+
+      - name: Deploy updated opkg feed to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./out
+          publish_branch: gh-pages
+          force_orphan: true
+          commit_message: "Publish split X.Org + desktop .ipk packages"
