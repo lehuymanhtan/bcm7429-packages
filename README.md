@@ -56,10 +56,10 @@ Packages in `v1/mips32el/` are organized into simple groups with one subfolder p
 ```text
 v1/mips32el/
   ├── Packages / Packages.gz
-  ├── system/<pkg>/       # Shells, editors, CLI & system utilities (bash, fish, vim, htop, eudev, ...)
-  ├── net/<pkg>/          # Networking & Wi-Fi (dhcpcd, iw, wpa-supplicant, wireless-regdb, wget)
-  ├── media/<pkg>/        # Audio & video (alsa-lib, alsa-utils, ...)
-  ├── libs/<pkg>/         # Shared libraries (ncurses, pcre2, libnl, cairo, pango, libglib2, ...)
+  ├── system/<pkg>/       # Shells, runtimes, editors & system utilities (bash, fish, python3+pip, 7zip, vim, htop, eudev, ...)
+  ├── net/<pkg>/          # Web, proxy, firewall & networking (nginx, php, frp, iptables, nftables, nc, vnstat, dhcpcd, wpa-supplicant, ...)
+  ├── media/<pkg>/        # Audio & video (ffmpeg, alsa-lib, alsa-utils, ...)
+  ├── libs/<pkg>/         # Shared libraries (ncurses, pcre2, sqlite3, bzip2, libffi, expat, libxml2, libmnl, libnftnl, libnl, cairo, pango, ...)
   ├── gui/
   │   ├── xorg/<pkg>/     # Modular X.Org server, X11 libraries, drivers, fonts & tools
   │   ├── openbox/        # Desktop apps & themes (openbox, xterm, fonts-dejavu, ...)
