@@ -39,6 +39,7 @@ SKIP_BR_EXACT = {
     "e2fsprogs",
     "openssh",
     "ncurses",
+    "pcre2",
 }
 
 # Shared libraries provided by bcm7429-core / base OS / CLI packages
@@ -63,7 +64,76 @@ BASE_SONAME_TO_PKG = {
     "libncurses.so.6": "ncurses",
     "libtinfow.so.6": "ncurses",
     "libtinfo.so.6": "ncurses",
+    "libpcre2-8.so.0": "pcre2",
+    "libpcre2-16.so.0": "pcre2",
+    "libpcre2-32.so.0": "pcre2",
 }
+
+GUI_APPS = {
+    "openbox",
+    "xterm",
+    "fonts-dejavu",
+}
+
+SYSTEM_PKGS = {
+    "eudev",
+    "kmod",
+    "mcookie",
+    "util-linux",
+}
+
+XORG_EXACT = {
+    "xorg",
+    "xorg-server",
+    "libice",
+    "libsm",
+    "libfontenc",
+    "xcb-proto",
+    "xinit",
+    "xauth",
+    "xkbcomp",
+    "xkeyboard-config",
+    "xrandr",
+    "xrdb",
+    "xsetroot",
+    "encodings",
+    "font-alias",
+    "font-cursor-misc",
+    "font-misc-misc",
+}
+
+
+LIBS_EXACT = {
+    "cairo",
+    "expat",
+    "fontconfig",
+    "freetype",
+    "harfbuzz",
+    "libxml2",
+    "mtdev",
+    "pango",
+    "pixman",
+    "util-linux-libs",
+}
+
+
+def classify_group(opkg_name: str, br_name: str) -> str:
+    """Route Buildroot split packages into simple feed groups (gui/xorg, gui, libs, system, other)."""
+    if opkg_name in GUI_APPS:
+        return "gui"
+    if opkg_name in SYSTEM_PKGS:
+        return "system"
+    if opkg_name in LIBS_EXACT:
+        return "libs"
+    if (
+        opkg_name in XORG_EXACT
+        or opkg_name.startswith(("libx", "xf86-", "xorg-"))
+        or br_name.startswith(("xlib_", "xapp_", "xdriver_", "xserver_", "xfont_", "xdata_", "xutil_", "xproto_"))
+    ):
+        return "gui/xorg"
+    if opkg_name.startswith("lib"):
+        return "libs"
+    return "other"
 
 
 def normalize_pkg_name(br_name: str) -> str:
@@ -277,10 +347,14 @@ def main() -> int:
                     "\n".join(info["conffiles"]) + "\n", encoding="utf-8"
                 )
 
-            for old in args.feed_dir.glob(f"{opkg_name}_*_{args.arch}.ipk"):
-                old.unlink()
+            group = classify_group(opkg_name, info["br_name"])
+            pkg_out_dir = args.feed_dir / group / opkg_name
+            pkg_out_dir.mkdir(parents=True, exist_ok=True)
+            same_ver = pkg_out_dir / f"{opkg_name}_{full_ver}_{args.arch}.ipk"
+            if same_ver.exists():
+                same_ver.unlink()
             subprocess.run(
-                ["opkg-build", "-o", "0", "-g", "0", str(pkgdir), str(args.feed_dir)],
+                ["opkg-build", "-o", "0", "-g", "0", str(pkgdir), str(pkg_out_dir)],
                 check=True,
             )
             packed.append(opkg_name)
@@ -318,10 +392,13 @@ def main() -> int:
             f"Description: Meta-package for modular X.Org X11 display stack on BCM7429\n",
             encoding="utf-8",
         )
-        for old in args.feed_dir.glob("xorg_*_all.ipk"):
-            old.unlink()
+        xorg_meta_dir = args.feed_dir / "gui/xorg/xorg"
+        xorg_meta_dir.mkdir(parents=True, exist_ok=True)
+        same_ver = xorg_meta_dir / "xorg_1.0-1_all.ipk"
+        if same_ver.exists():
+            same_ver.unlink()
         subprocess.run(
-            ["opkg-build", "-o", "0", "-g", "0", str(pkgdir), str(args.feed_dir)],
+            ["opkg-build", "-o", "0", "-g", "0", str(pkgdir), str(xorg_meta_dir)],
             check=True,
         )
 

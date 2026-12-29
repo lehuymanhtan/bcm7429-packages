@@ -29,12 +29,26 @@ CONFFILES=""
 SOURCE_URL=""
 SOURCE_DIR=""
 PKG_SECTION="misc"
+PKG_GROUP=""
 
 # shellcheck source=/dev/null
 source "$PKG_RECIPE_DIR/pkg.sh"
 
 PKGNAME="${PKGNAME:-$PKG_NAME}"
 FULL_VER="${PKGVER}-${PKGREL}"
+
+# Map PKG_SECTION -> simple top-level feed group unless overridden by PKG_GROUP
+if [[ -z "$PKG_GROUP" ]]; then
+    case "$PKG_SECTION" in
+        shells|editors|utils|devel|system|base) PKG_GROUP="system" ;;
+        net)                                    PKG_GROUP="net" ;;
+        sound|audio|video|media)                PKG_GROUP="media" ;;
+        libs)                                   PKG_GROUP="libs" ;;
+        gui)                                    PKG_GROUP="gui" ;;
+        x11|xorg)                               PKG_GROUP="gui/xorg" ;;
+        *)                                      PKG_GROUP="other" ;;
+    esac
+fi
 
 echo "================================================================"
 echo "  Building ${PKGNAME} ${FULL_VER} (${OPKG_ARCH})"
@@ -175,8 +189,10 @@ for hook in preinst postinst prerm postrm; do
     fi
 done
 
-# 9. Remove superseded .ipk versions and pack new .ipk
-rm -f "$FEED_DIR/${PKGNAME}_"*_"${OPKG_ARCH}.ipk"
-opkg-build -o 0 -g 0 "$PKGDIR" "$FEED_DIR"
+# 9. Pack .ipk into <group>/<pkg>/ while preserving older versions
+PKG_OUT_DIR="$FEED_DIR/${PKG_GROUP}/${PKGNAME}"
+mkdir -p "$PKG_OUT_DIR"
+rm -f "$PKG_OUT_DIR/${PKGNAME}_${FULL_VER}_${OPKG_ARCH}.ipk"
+opkg-build -o 0 -g 0 "$PKGDIR" "$PKG_OUT_DIR"
 
-echo ">>> Built: $(ls -lh "$FEED_DIR/${PKGNAME}_${FULL_VER}_${OPKG_ARCH}.ipk")"
+echo ">>> Built: $(ls -lh "$PKG_OUT_DIR/${PKGNAME}_${FULL_VER}_${OPKG_ARCH}.ipk")"

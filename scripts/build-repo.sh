@@ -62,11 +62,13 @@ for pkg in "${BUILD_ORDER[@]}"; do
     "$REPO_ROOT/scripts/build-pkg.sh" "$pkg" "$FEED_DIR" "$STAGING_DIR"
 done
 
-# Regenerate opkg Packages + Packages.gz index
+# Regenerate opkg Packages + Packages.gz index (recursive, multi-version, MD5 + SHA256)
 echo ">>> Generating opkg index in ${FEED_DIR} ..."
 (
     cd "$FEED_DIR"
-    opkg-make-index -p Packages .
+    rm -f Packages Packages.gz Packages.stamps
+    opkg-make-index -a --checksum md5 --checksum sha256 -p Packages .
+    rm -f Packages.stamps
     gzip -9 -n -c Packages > Packages.gz
 )
 
@@ -84,5 +86,5 @@ cat > "$OUT_ROOT/index.html" <<'EOF'
 </html>
 EOF
 
-echo ">>> Repository index complete!"
+echo ">>> Repository index complete! ($(find "$FEED_DIR" -name '*.ipk' | wc -l) .ipk packages)"
 ls -lh "$FEED_DIR"

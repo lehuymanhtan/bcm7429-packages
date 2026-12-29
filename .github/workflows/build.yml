@@ -52,7 +52,7 @@ jobs:
               cp -a /tmp/gh-pages/v1/. out/v1/
             fi
             rm -rf /tmp/gh-pages
-            echo ">>> Restored $(find out/v1/mips32el -maxdepth 1 -name '*.ipk' | wc -l) existing .ipk packages."
+            echo ">>> Restored $(find out/v1/mips32el -type f -name '*.ipk' | wc -l) existing .ipk packages."
           elif [[ "$rc" -eq 2 ]]; then
             echo ">>> No existing gh-pages branch; will build all packages."
           else
@@ -76,7 +76,7 @@ jobs:
             for d in packages/*/; do
               [[ -f "$d/pkg.sh" ]] || continue
               p="$(basename "$d")"
-              if ! compgen -G "out/v1/mips32el/${p}_*_mips32el.ipk" >/dev/null; then
+              if ! find out/v1/mips32el -type f -name "${p}_*_mips32el.ipk" -print -quit | grep -q .; then
                 WANT["$p"]=1
               fi
             done

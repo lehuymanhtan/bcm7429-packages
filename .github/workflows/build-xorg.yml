@@ -84,7 +84,7 @@ jobs:
               cp -a /tmp/gh-pages/v1/. out/v1/
             fi
             rm -rf /tmp/gh-pages
-            echo ">>> Restored $(find out/v1/mips32el -maxdepth 1 -name '*.ipk' | wc -l) existing .ipk packages."
+            echo ">>> Restored $(find out/v1/mips32el -type f -name '*.ipk' | wc -l) existing .ipk packages."
           elif [[ "$rc" -eq 2 ]]; then
             echo ">>> No existing gh-pages branch yet."
           else
@@ -109,10 +109,13 @@ jobs:
 
           (
             cd out/v1/mips32el
-            opkg-make-index -p Packages .
+            rm -f Packages Packages.gz Packages.stamps
+            opkg-make-index -a --checksum md5 --checksum sha256 -p Packages .
+            rm -f Packages.stamps
             gzip -9 -n -c Packages > Packages.gz
           )
-          ls -lh out/v1/mips32el | tail -n 30
+          echo ">>> Total .ipk packages in feed: $(find out/v1/mips32el -type f -name '*.ipk' | wc -l)"
+          ls -lh out/v1/mips32el
 
       - name: Deploy updated opkg feed to gh-pages
         uses: peaceiris/actions-gh-pages@v4
