@@ -48,8 +48,26 @@ Push to `main` — GitHub Actions automatically cross-compiles changed packages 
 
 ## Repository Layout
 
-- **`main` branch:** Source build recipes (`packages/<name>/pkg.sh`) and CI scripts.
-- **`gh-pages` branch:** Live `opkg` feed (`v1/mips32el/`) and CI `-dev` staging tarballs (`v1/staging/`), force-pushed as a clean single commit.
+- **`main` branch:** Source build recipes (`packages/<name>/pkg.sh`), Buildroot X.Org config (`xorg/`), and CI scripts (`scripts/`).
+- **`gh-pages` branch:** Live `opkg` feed (`v1/mips32el/`) and CI `-dev` staging tarballs (`v1/staging/`), force-pushed as a single clean orphan commit.
+
+Packages in `v1/mips32el/` are organized into simple groups with one subfolder per package so multiple versions can coexist (indexed via `opkg-make-index -a --checksum md5 --checksum sha256`):
+
+```text
+v1/mips32el/
+  ├── Packages / Packages.gz
+  ├── system/<pkg>/       # Shells, editors, CLI & system utilities (bash, fish, vim, htop, eudev, ...)
+  ├── net/<pkg>/          # Networking & Wi-Fi (dhcpcd, iw, wpa-supplicant, wireless-regdb, wget)
+  ├── media/<pkg>/        # Audio & video (alsa-lib, alsa-utils, ...)
+  ├── libs/<pkg>/         # Shared libraries (ncurses, pcre2, libnl, cairo, pango, libglib2, ...)
+  ├── gui/
+  │   ├── xorg/<pkg>/     # Modular X.Org server, X11 libraries, drivers, fonts & tools
+  │   ├── openbox/        # Desktop apps & themes (openbox, xterm, fonts-dejavu, ...)
+  │   └── ...
+  └── other/<pkg>/        # Fallback group for uncategorized packages
+```
+
+`build-pkg.sh` maps `PKG_SECTION` to a group automatically (or set `PKG_GROUP="..."` explicitly in `pkg.sh`). Older `.ipk` versions are preserved alongside newer ones, so rollbacks work directly with `opkg install <pkg>=<ver> --force-downgrade`.
 
 ## License
 
