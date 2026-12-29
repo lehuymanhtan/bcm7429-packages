@@ -83,7 +83,10 @@ if [[ -d "$PKG_RECIPE_DIR/patches" ]]; then
 fi
 
 # 4. Run build() and package()
-export SRCDIR PKGDIR SYSROOT PKGNAME PKGVER PKGREL OPKG_ARCH
+# Keep SRCDIR unexported so upstream scripts (e.g., vim's top-level configure stub
+# `cd "${SRCDIR:-src}" && exec ./configure`) do not inherit it and loop infinitely.
+export -n SRCDIR 2>/dev/null || true
+export PKGDIR SYSROOT PKGNAME PKGVER PKGREL OPKG_ARCH
 export CFLAGS="${CFLAGS:--O2 -pipe}"
 export CXXFLAGS="${CXXFLAGS:--O2 -pipe}"
 export CPPFLAGS="${CPPFLAGS:--I${SYSROOT}/usr/include}"
