@@ -40,6 +40,9 @@ SKIP_BR_EXACT = {
     "openssh",
     "ncurses",
     "pcre2",
+    "libffi",
+    "expat",
+    "libxml2",
 }
 
 # Shared libraries provided by bcm7429-core / base OS / CLI packages
@@ -67,6 +70,9 @@ BASE_SONAME_TO_PKG = {
     "libpcre2-8.so.0": "pcre2",
     "libpcre2-16.so.0": "pcre2",
     "libpcre2-32.so.0": "pcre2",
+    "libffi.so.8": "libffi",
+    "libexpat.so.1": "expat",
+    "libxml2.so.16": "libxml2",
 }
 
 GUI_APPS = {

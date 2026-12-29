@@ -1,0 +1,13 @@
+#!/bin/sh
+# Point /usr/bin/nc to ncat while leaving /bin/busybox (busybox nc) untouched.
+if [ -L /usr/bin/nc ]; then
+    target="$(readlink /usr/bin/nc 2>/dev/null || true)"
+    case "$target" in
+        *busybox)
+            ln -sf /usr/bin/ncat /usr/bin/nc
+            ;;
+    esac
+elif [ ! -e /usr/bin/nc ]; then
+    ln -sf /usr/bin/ncat /usr/bin/nc
+fi
+exit 0

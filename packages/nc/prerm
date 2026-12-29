@@ -1,0 +1,9 @@
+#!/bin/sh
+# Restore BusyBox /usr/bin/nc symlink when removing nc (ncat).
+if [ -L /usr/bin/nc ]; then
+    target="$(readlink /usr/bin/nc 2>/dev/null || true)"
+    if [ "$target" = "/usr/bin/ncat" ] && [ -x /bin/busybox ]; then
+        ln -sf /bin/busybox /usr/bin/nc
+    fi
+fi
+exit 0

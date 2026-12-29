@@ -1,0 +1,64 @@
+PKGNAME="python3"
+PKGVER="3.12.10"
+PKGREL="1"
+PKG_SECTION="system"
+PKGDESC="Python 3.12 programming language with bundled pip"
+DEPENDS="bcm7429-core, openssl, zlib, xz, ncurses, sqlite3, bzip2, libffi, expat"
+PROVIDES="python, pip, python3-pip"
+BUILD_DEPENDS="ncurses sqlite3 bzip2 libffi expat"
+SOURCE_URL="https://www.python.org/ftp/python/${PKGVER}/Python-${PKGVER}.tar.xz"
+NO_STAGING="1"
+
+build() {
+    ac_cv_file__dev_ptmx=yes \
+    ac_cv_file__dev_ptc=no \
+    ac_cv_buggy_getaddrinfo=no \
+    ac_cv_have_long_long_format=yes \
+    ./configure \
+        --build="$(gcc -dumpmachine)" \
+        --host=mipsel-linux \
+        --prefix=/usr \
+        --with-build-python=python3 \
+        --enable-shared \
+        --enable-ipv6 \
+        --with-system-ffi \
+        --with-system-expat \
+        --with-openssl="$SYSROOT/usr" \
+        --with-ensurepip=no \
+        --disable-test-modules
+    make -j"$(nproc)"
+}
+
+package() {
+    make DESTDIR="$PKGDIR" install
+
+    # Unpack bundled pip wheel directly (avoids executing target MIPS binary on x86_64 host)
+    local site_pkg="$PKGDIR/usr/lib/python3.12/site-packages"
+    mkdir -p "$site_pkg"
+    local pip_whl
+    pip_whl="$(find Lib/ensurepip/_bundled -maxdepth 1 -name 'pip-*.whl' | head -n 1)"
+    if [[ -n "$pip_whl" ]]; then
+        python3 -m zipfile -e "$pip_whl" "$site_pkg"
+        cat > "$PKGDIR/usr/bin/pip3" <<'EOF'
+#!/usr/bin/env python3
+import sys
+from pip._internal.cli.main import main
+if __name__ == "__main__":
+    sys.exit(main())
+EOF
+        chmod 0755 "$PKGDIR/usr/bin/pip3"
+        ln -sf pip3 "$PKGDIR/usr/bin/pip3.12"
+        ln -sf pip3 "$PKGDIR/usr/bin/pip"
+    fi
+
+    # Convenience python -> python3 symlink
+    ln -sf python3 "$PKGDIR/usr/bin/python"
+
+    # Trim tests, GUI stdlib, and redundant wheel copy to save eMMC space
+    rm -rf \
+        "$PKGDIR/usr/lib/python3.12/test" \
+        "$PKGDIR/usr/lib/python3.12/idlelib" \
+        "$PKGDIR/usr/lib/python3.12/tkinter" \
+        "$PKGDIR/usr/lib/python3.12/turtledemo" \
+        "$PKGDIR/usr/lib/python3.12/ensurepip/_bundled"
+}

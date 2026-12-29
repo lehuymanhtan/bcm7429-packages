@@ -24,12 +24,15 @@ PKGVER=""
 PKGREL="1"
 PKGDESC=""
 DEPENDS="bcm7429-core"
+PROVIDES=""
 BUILD_DEPENDS=""
 CONFFILES=""
 SOURCE_URL=""
 SOURCE_DIR=""
 PKG_SECTION="misc"
 PKG_GROUP=""
+NO_STRIP=""
+NO_STAGING=""
 
 # shellcheck source=/dev/null
 source "$PKG_RECIPE_DIR/pkg.sh"
@@ -134,7 +137,7 @@ STAGE_PATHS=()
 [[ -d "$PKGDIR/usr/lib" ]]           && STAGE_PATHS+=("usr/lib")
 [[ -d "$PKGDIR/usr/share/aclocal" ]] && STAGE_PATHS+=("usr/share/aclocal")
 
-if (( ${#STAGE_PATHS[@]} > 0 )); then
+if [[ -z "$NO_STAGING" ]] && (( ${#STAGE_PATHS[@]} > 0 )); then
     # Only create staging tarball if headers, pkgconfig, or shared/static libs exist
     if find "$PKGDIR/usr" -maxdepth 3 \( -name '*.h' -o -name '*.pc' -o -name '*.so*' -o -name '*.a' \) 2>/dev/null | grep -q .; then
         echo ">>> Exporting staging tarball: ${PKGNAME}-dev.tar.xz"
@@ -156,25 +159,30 @@ rm -rf \
 find "$PKGDIR" -type f \( -name '*.a' -o -name '*.la' \) -delete 2>/dev/null || true
 
 # 7. Strip MIPS32 ELF binaries and shared libraries
-echo ">>> Stripping MIPS32 ELF binaries ..."
-while IFS= read -r -d '' f; do
-    if file -b "$f" | grep -q "ELF 32-bit LSB"; then
-        "${STRIP:-mipsel-linux-strip}" --strip-unneeded "$f" 2>/dev/null || true
-    fi
-done < <(find "$PKGDIR" -type f -print0)
+if [[ -z "$NO_STRIP" ]]; then
+    echo ">>> Stripping MIPS32 ELF binaries ..."
+    while IFS= read -r -d '' f; do
+        if file -b "$f" | grep -q "ELF 32-bit LSB"; then
+            "${STRIP:-mipsel-linux-strip}" --strip-unneeded "$f" 2>/dev/null || true
+        fi
+    done < <(find "$PKGDIR" -type f -print0)
+fi
 
 # 8. Write opkg CONTROL metadata
 mkdir -p "$PKGDIR/CONTROL"
-cat > "$PKGDIR/CONTROL/control" <<EOF
-Package: ${PKGNAME}
-Version: ${FULL_VER}
-Architecture: ${OPKG_ARCH}
-Section: ${PKG_SECTION}
-Priority: optional
-Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
-Depends: ${DEPENDS}
-Description: ${PKGDESC}
-EOF
+{
+    echo "Package: ${PKGNAME}"
+    echo "Version: ${FULL_VER}"
+    echo "Architecture: ${OPKG_ARCH}"
+    echo "Section: ${PKG_SECTION}"
+    echo "Priority: optional"
+    echo "Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>"
+    echo "Depends: ${DEPENDS}"
+    if [[ -n "$PROVIDES" ]]; then
+        echo "Provides: ${PROVIDES}"
+    fi
+    echo "Description: ${PKGDESC}"
+} > "$PKGDIR/CONTROL/control"
 
 if [[ -n "$CONFFILES" ]]; then
     : > "$PKGDIR/CONTROL/conffiles"
