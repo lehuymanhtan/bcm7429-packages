@@ -60,7 +60,7 @@ done
 if [[ -n "$SOURCE_URL" ]]; then
     TAR_FILE="$WORK_ROOT/$(basename "$SOURCE_URL")"
     echo ">>> Downloading ${SOURCE_URL} ..."
-    curl -fL --retry 3 -o "$TAR_FILE" "$SOURCE_URL"
+    curl -fL --connect-timeout 30 --retry 3 -o "$TAR_FILE" "$SOURCE_URL"
     echo ">>> Extracting $(basename "$TAR_FILE") ..."
     tar -xf "$TAR_FILE" -C "$WORK_ROOT/src"
 fi

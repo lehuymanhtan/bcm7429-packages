@@ -5,7 +5,7 @@ PKG_SECTION="editors"
 PKGDESC="Small, friendly text editor"
 DEPENDS="bcm7429-core, ncurses"
 BUILD_DEPENDS="ncurses"
-SOURCE_URL="https://www.nano-editor.org/dist/v8/nano-${PKGVER}.tar.xz"
+SOURCE_URL="https://mirrors.kernel.org/gnu/nano/nano-${PKGVER}.tar.xz"
 
 build() {
     ac_cv_prog_NCURSESW_CONFIG=false \
