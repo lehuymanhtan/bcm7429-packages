@@ -1,9 +1,9 @@
 PKGNAME="python3"
-PKGVER="3.12.10"
+PKGVER="3.14.11"
 PKGREL="1"
 PKG_SECTION="system"
-PKGDESC="Python 3.12 programming language with bundled pip"
-DEPENDS="bcm7429-core, openssl, zlib, xz, ncurses, sqlite3, bzip2, libffi, expat"
+PKGDESC="Python 3.14 programming language with bundled pip"
+DEPENDS="bcm7429-core, openssl, zlib, xz, zstd, ncurses, sqlite3, bzip2, libffi, expat"
 PROVIDES="python, pip, python3-pip"
 BUILD_DEPENDS="ncurses sqlite3 bzip2 libffi expat"
 SOURCE_URL="https://www.python.org/ftp/python/${PKGVER}/Python-${PKGVER}.tar.xz"
@@ -18,7 +18,7 @@ build() {
         --build="$(gcc -dumpmachine)" \
         --host=mipsel-linux \
         --prefix=/usr \
-        --with-build-python=/usr/bin/python3 \
+        --with-build-python=/opt/bcm7429-sdk/bin/python3 \
         --enable-shared \
         --enable-ipv6 \
         --with-system-expat \
@@ -31,13 +31,15 @@ build() {
 package() {
     make DESTDIR="$PKGDIR" install
 
+    local pyver_mm="${PKGVER%.*}"
+
     # Unpack bundled pip wheel directly (avoids executing target MIPS binary on x86_64 host)
-    local site_pkg="$PKGDIR/usr/lib/python3.12/site-packages"
+    local site_pkg="$PKGDIR/usr/lib/python${pyver_mm}/site-packages"
     mkdir -p "$site_pkg"
     local pip_whl
     pip_whl="$(find Lib/ensurepip/_bundled -maxdepth 1 -name 'pip-*.whl' | head -n 1)"
     if [[ -n "$pip_whl" ]]; then
-        /usr/bin/python3 -m zipfile -e "$pip_whl" "$site_pkg"
+        /opt/bcm7429-sdk/bin/python3 -m zipfile -e "$pip_whl" "$site_pkg"
         cat > "$PKGDIR/usr/bin/pip3" <<'EOF'
 #!/usr/bin/env python3
 import sys
@@ -46,7 +48,7 @@ if __name__ == "__main__":
     sys.exit(main())
 EOF
         chmod 0755 "$PKGDIR/usr/bin/pip3"
-        ln -sf pip3 "$PKGDIR/usr/bin/pip3.12"
+        ln -sf pip3 "$PKGDIR/usr/bin/pip${pyver_mm}"
         ln -sf pip3 "$PKGDIR/usr/bin/pip"
     fi
 
@@ -55,9 +57,9 @@ EOF
 
     # Trim tests, GUI stdlib, and redundant wheel copy to save eMMC space
     rm -rf \
-        "$PKGDIR/usr/lib/python3.12/test" \
-        "$PKGDIR/usr/lib/python3.12/idlelib" \
-        "$PKGDIR/usr/lib/python3.12/tkinter" \
-        "$PKGDIR/usr/lib/python3.12/turtledemo" \
-        "$PKGDIR/usr/lib/python3.12/ensurepip/_bundled"
+        "$PKGDIR/usr/lib/python${pyver_mm}/test" \
+        "$PKGDIR/usr/lib/python${pyver_mm}/idlelib" \
+        "$PKGDIR/usr/lib/python${pyver_mm}/tkinter" \
+        "$PKGDIR/usr/lib/python${pyver_mm}/turtledemo" \
+        "$PKGDIR/usr/lib/python${pyver_mm}/ensurepip/_bundled"
 }
