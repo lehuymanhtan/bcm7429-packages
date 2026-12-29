@@ -14,6 +14,7 @@ build() {
         --prefix=/usr \
         --sysconfdir=/etc \
         --localstatedir=/var \
+        --disable-extra-paths \
         --disable-image-output
     make -j"$(nproc)"
 }

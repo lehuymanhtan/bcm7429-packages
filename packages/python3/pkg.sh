@@ -18,10 +18,9 @@ build() {
         --build="$(gcc -dumpmachine)" \
         --host=mipsel-linux \
         --prefix=/usr \
-        --with-build-python=python3 \
+        --with-build-python=/usr/bin/python3 \
         --enable-shared \
         --enable-ipv6 \
-        --with-system-ffi \
         --with-system-expat \
         --with-openssl="$SYSROOT/usr" \
         --with-ensurepip=no \
@@ -38,7 +37,7 @@ package() {
     local pip_whl
     pip_whl="$(find Lib/ensurepip/_bundled -maxdepth 1 -name 'pip-*.whl' | head -n 1)"
     if [[ -n "$pip_whl" ]]; then
-        python3 -m zipfile -e "$pip_whl" "$site_pkg"
+        /usr/bin/python3 -m zipfile -e "$pip_whl" "$site_pkg"
         cat > "$PKGDIR/usr/bin/pip3" <<'EOF'
 #!/usr/bin/env python3
 import sys
