@@ -40,16 +40,24 @@ jobs:
 
       - name: Restore existing gh-pages feed (if present)
         run: |
+          git config --global --add safe.directory "$PWD"
           mkdir -p out/v1/mips32el out/v1/staging
-          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+          GH_PAGES_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+          rc=0
+          git ls-remote --exit-code --heads "$GH_PAGES_URL" gh-pages || rc=$?
+          if [[ "$rc" -eq 0 ]]; then
             echo ">>> Fetching existing gh-pages feed ..."
-            git clone --depth 1 --branch gh-pages "https://github.com/${GITHUB_REPOSITORY}.git" /tmp/gh-pages
+            git clone --depth 1 --branch gh-pages "$GH_PAGES_URL" /tmp/gh-pages
             if [[ -d /tmp/gh-pages/v1 ]]; then
               cp -a /tmp/gh-pages/v1/. out/v1/
             fi
             rm -rf /tmp/gh-pages
-          else
+            echo ">>> Restored $(find out/v1/mips32el -maxdepth 1 -name '*.ipk' | wc -l) existing .ipk packages."
+          elif [[ "$rc" -eq 2 ]]; then
             echo ">>> No existing gh-pages branch; will build all packages."
+          else
+            echo "ERROR: git ls-remote failed (exit ${rc}); refusing to overwrite gh-pages!" >&2
+            exit "$rc"
           fi
 
       - name: Determine packages to build
