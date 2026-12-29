@@ -8,6 +8,8 @@ BUILD_DEPENDS="alsa-lib ncurses"
 SOURCE_URL="https://www.alsa-project.org/files/pub/utils/alsa-utils-${PKGVER}.tar.bz2"
 
 build() {
+    ac_cv_prog_ncurses5_config=false \
+    ac_cv_header_alsa_topology_h=no \
     ./configure \
         --host=mipsel-linux \
         --prefix=/usr \
@@ -18,7 +20,6 @@ build() {
         --disable-alsaconf \
         --disable-alsaloop \
         --disable-alsatest \
-        --disable-topology \
         --with-curses=ncursesw
     make -j"$(nproc)"
 }

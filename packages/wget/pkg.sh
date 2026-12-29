@@ -13,7 +13,11 @@ build() {
         --prefix=/usr \
         --sysconfdir=/etc \
         --with-ssl=openssl \
-        --with-openssl \
+        --with-zlib \
+        --without-libpsl \
+        --disable-iri \
+        --without-libuuid \
+        --without-cares \
         --disable-nls \
         --disable-pcre \
         --enable-pcre2

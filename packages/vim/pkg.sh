@@ -14,16 +14,18 @@ build() {
     vim_cv_tty_group=world \
     vim_cv_tty_mode=0620 \
     vim_cv_getcwd_broken=no \
-    vim_cv_stat_ignores_slash=no \
+    vim_cv_stat_ignores_slash=yes \
     vim_cv_memmove_handles_overlap=yes \
+    ac_cv_sizeof_int=4 \
     ac_cv_small_wchar_t=no \
     ./configure \
         --host=mipsel-linux \
         --prefix=/usr \
         --with-features=normal \
         --with-tlib=ncursesw \
-        --disable-gui \
+        --enable-gui=no \
         --without-x \
+        --disable-acl \
         --disable-nls \
         --disable-gpm \
         --disable-selinux \

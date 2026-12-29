@@ -10,7 +10,11 @@ SOURCE_URL="https://github.com/tmux/tmux/releases/download/${PKGVER}/tmux-${PKGV
 build() {
     ./configure \
         --host=mipsel-linux \
-        --prefix=/usr
+        --prefix=/usr \
+        --disable-static \
+        --disable-jemalloc \
+        --disable-systemd \
+        --disable-utf8proc
     make -j"$(nproc)"
 }
 

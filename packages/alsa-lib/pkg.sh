@@ -11,8 +11,10 @@ build() {
         --host=mipsel-linux \
         --with-sysroot="$SYSROOT" \
         --prefix=/usr \
+        --enable-static=no \
         --disable-python \
         --disable-old-symbols \
+        --disable-topology \
         --with-configdir=/usr/share/alsa
     make -j"$(nproc)"
 }

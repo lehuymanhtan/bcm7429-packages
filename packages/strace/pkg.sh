@@ -10,7 +10,9 @@ build() {
     ./configure \
         --host=mipsel-linux \
         --prefix=/usr \
-        --enable-mpers=no
+        --enable-mpers=no \
+        --without-libunwind \
+        --without-libiberty
     make -j"$(nproc)"
 }
 
