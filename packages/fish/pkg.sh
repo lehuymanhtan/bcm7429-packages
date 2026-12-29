@@ -22,7 +22,13 @@ build() {
         -DCMAKE_BUILD_TYPE=Release \
         -DBUILD_DOCS=OFF \
         -DWITH_GETTEXT=OFF \
-        -DCURSES_NEED_WIDE=TRUE
+        -DCURSES_NEED_WIDE=TRUE \
+        -DCURSES_INCLUDE_PATH="$SYSROOT/usr/include" \
+        -DCURSES_CURSES_LIBRARY="$SYSROOT/usr/lib/libncursesw.so" \
+        -DCURSES_NCURSES_LIBRARY="$SYSROOT/usr/lib/libncursesw.so" \
+        -DCURSES_HAVE_CURSES_H=1 \
+        -DCURSES_HAVE_NCURSES_H=1 \
+        -DHAVE_TERM_H=1
     cmake --build build -j"$(nproc)"
 }
 
