@@ -18,6 +18,7 @@ build() {
         --disable-alsaconf \
         --disable-alsaloop \
         --disable-alsatest \
+        --disable-topology \
         --with-curses=ncursesw
     make -j"$(nproc)"
 }

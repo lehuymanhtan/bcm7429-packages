@@ -108,7 +108,9 @@ echo ">>> Running package() ..."
 package
 popd >/dev/null
 
-# 5. Export -dev staging tarball (headers, pkgconfig, linkable libs) for downstream packages
+# 5. Remove libtool .la files (they break cross-linking in sysroot) & export -dev staging tarball
+find "$PKGDIR" -type f -name '*.la' -delete 2>/dev/null || true
+
 STAGE_PATHS=()
 [[ -d "$PKGDIR/usr/include" ]]       && STAGE_PATHS+=("usr/include")
 [[ -d "$PKGDIR/usr/lib" ]]           && STAGE_PATHS+=("usr/lib")
