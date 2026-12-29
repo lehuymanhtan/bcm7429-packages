@@ -108,6 +108,7 @@ find "$SRCDIR" -name libtool -type f -exec sed -i \
     {} +
 
 echo ">>> Running package() ..."
+cd "$SRCDIR"
 package
 popd >/dev/null
 
