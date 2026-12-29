@@ -90,15 +90,18 @@ export CPPFLAGS="${CPPFLAGS:--I${SYSROOT}/usr/include}"
 export LDFLAGS="${LDFLAGS:--L${SYSROOT}/usr/lib -Wl,-rpath-link,${SYSROOT}/usr/lib}"
 
 pushd "$SRCDIR" >/dev/null
+# Disable GNU libtool cross-relinking (Buildroot standard fix) so DESTDIR install never injects -L/usr/lib
+find "$SRCDIR" -name ltmain.sh -type f -exec sed -i 's/need_relink=yes/need_relink=no/g' {} +
+
 echo ">>> Running build() ..."
 build
 
-# Patch generated GNU libtool scripts so DESTDIR relinking uses $SYSROOT instead of host -L/usr/lib
+# Ensure no generated libtool .la files trigger relinking during DESTDIR install
+find "$SRCDIR" -name '*.la' -type f -exec sed -i 's|^relink_command=.*|relink_command=""|' {} +
 find "$SRCDIR" -name libtool -type f -exec sed -i \
     -e 's|^hardcode_libdir_flag_spec=.*|hardcode_libdir_flag_spec=""|g' \
     -e 's|^runpath_var=LD_RUN_PATH|runpath_var=DIE_RPATH_DIE|g' \
-    -e "s|^lt_sysroot=.*|lt_sysroot=\"${SYSROOT}\"|g" \
-    -e "s|add_dir=\"-L\\\$libdir\"|add_dir=\"-L${SYSROOT}\\\$libdir\"|g" \
+    -e 's|need_relink=yes|need_relink=no|g' \
     {} +
 
 echo ">>> Running package() ..."

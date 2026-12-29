@@ -28,6 +28,9 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/lehuymanhtan/bcm7429-sdk:latest
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Checkout main recipes
@@ -54,14 +57,26 @@ jobs:
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             PKGS="${{ inputs.packages }}"
-          elif [[ ! -f out/v1/mips32el/Packages ]]; then
-            PKGS="all"
           else
-            CHANGED="$(git diff --name-only HEAD~1 HEAD -- packages/ 2>/dev/null | cut -d/ -f2 | sort -u | tr '\n' ' ' | xargs || true)"
-            if [[ -z "$CHANGED" ]]; then
+            declare -A WANT=()
+            # 1. Include any package whose recipe changed in the commit
+            while IFS= read -r p; do
+              [[ -n "$p" && -f "packages/$p/pkg.sh" ]] && WANT["$p"]=1
+            done < <(git diff --name-only HEAD~1 HEAD -- packages/ 2>/dev/null | cut -d/ -f2 | sort -u || true)
+
+            # 2. Also include any package missing from the current gh-pages feed
+            for d in packages/*/; do
+              [[ -f "$d/pkg.sh" ]] || continue
+              p="$(basename "$d")"
+              if ! compgen -G "out/v1/mips32el/${p}_*_mips32el.ipk" >/dev/null; then
+                WANT["$p"]=1
+              fi
+            done
+
+            if (( ${#WANT[@]} == 0 )); then
               PKGS="all"
             else
-              PKGS="$CHANGED"
+              PKGS="$(printf '%s\n' "${!WANT[@]}" | sort | tr '\n' ' ' | xargs)"
             fi
           fi
           echo "packages=${PKGS}" >> "$GITHUB_OUTPUT"
