@@ -42,7 +42,6 @@ package() {
     install -d \
         "$PKGDIR/usr/share/i18n/locales" \
         "$PKGDIR/usr/share/i18n/charmaps" \
-        "$PKGDIR/usr/share/i18n/repertoiremaps" \
         "$PKGDIR/usr/share/locale" \
         "$PKGDIR/usr/lib/locale" \
         "$PKGDIR/usr/bin" \
@@ -52,9 +51,16 @@ package() {
 
     cp -a "$PWD/localedata/locales/." "$PKGDIR/usr/share/i18n/locales/"
     cp -a "$PWD/localedata/charmaps/." "$PKGDIR/usr/share/i18n/charmaps/"
-    cp -a "$PWD/localedata/repertoiremaps/." "$PKGDIR/usr/share/i18n/repertoiremaps/"
+    if [[ -d "$PWD/localedata/repertoiremaps" ]]; then
+        install -d "$PKGDIR/usr/share/i18n/repertoiremaps"
+        cp -a "$PWD/localedata/repertoiremaps/." "$PKGDIR/usr/share/i18n/repertoiremaps/"
+    fi
     install -m 0644 "$PWD/localedata/SUPPORTED" "$PKGDIR/usr/share/i18n/SUPPORTED"
-    install -m 0644 "$PWD/intl/locale.alias" "$PKGDIR/usr/share/locale/locale.alias"
+    ALIAS_ARGS=()
+    if [[ -f "$PWD/intl/locale.alias" ]]; then
+        install -m 0644 "$PWD/intl/locale.alias" "$PKGDIR/usr/share/locale/locale.alias"
+        ALIAS_ARGS=(-A "$PWD/intl/locale.alias")
+    fi
 
     # Compress charmaps (glibc localedef reads .gz charmaps transparently, saving ~5.5 MB)
     find "$PKGDIR/usr/share/i18n/charmaps" -type f ! -name '*.gz' -exec gzip -9 -n {} +
@@ -137,7 +143,7 @@ package() {
         localedef -c --little-endian \
             --prefix="$PKGDIR" \
             -i "$input" -f "$charset" \
-            -A "$PWD/intl/locale.alias" \
+            "${ALIAS_ARGS[@]}" \
             "$locale" || rc=$?
         if [[ "$rc" -gt 1 ]]; then
             echo "ERROR: localedef failed for ${locale} (exit ${rc})" >&2
