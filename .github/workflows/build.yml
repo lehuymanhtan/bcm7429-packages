@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths:
       - "packages/**"
-      - "scripts/**"
+      - "scripts/build-pkg.sh"
+      - "scripts/build-repo.sh"
       - ".github/workflows/build.yml"
   pull_request:
     branches: [main]
