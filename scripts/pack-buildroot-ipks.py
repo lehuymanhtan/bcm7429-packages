@@ -400,6 +400,7 @@ def main() -> int:
     }
     PKG_REL_OVERRIDES = {
         "xinit": "2",
+        "lxpanel": "2",
     }
     STANDALONE_EXTRA_PKGS = {"ncurses", "alsa-lib", "bzip2", "sqlite3"}
 

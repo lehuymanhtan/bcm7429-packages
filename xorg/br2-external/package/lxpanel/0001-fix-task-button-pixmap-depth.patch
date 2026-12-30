@@ -1,0 +1,68 @@
+task-button: query actual pixmap depth before creating cairo xlib surface
+
+_wnck_gdk_pixbuf_get_from_pixmap() checked attrs.depth of `win` (which
+callers pass as the 24-bit root window from XGetGeometry) instead of the
+actual depth of `xpixmap` (e.g. a 1-bit icon_mask or 32-bit ARGB icon).
+Passing a mismatched depth/visual to cairo_xlib_surface_create() triggers
+a fatal assertion in cairo-xcb:
+  ../src/cairo-xcb-surface.c:430: _get_image: Assertion `reply->depth == surface->depth' failed.
+
+Query the pixmap's own depth via XGetGeometry(), use
+cairo_xlib_surface_create_for_bitmap() for depth 1, and match a TrueColor
+visual via XMatchVisualInfo() when depth differs from attrs.depth.
+
+--- a/plugins/task-button.c	2026-12-30 19:02:23.405822100 +0700
++++ b/plugins/task-button.c	2026-12-30 19:02:23.406822000 +0700
+@@ -727,6 +727,9 @@
+   GdkPixbuf *pixbuf = NULL;
+   Display *xdisplay;
+   XWindowAttributes attrs;
++  Window root;
++  int rx, ry;
++  unsigned int rw, rh, rbw, depth;
+ 
+   surface = NULL;
+   xdisplay = GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+@@ -736,7 +739,10 @@
+   if (!XGetWindowAttributes (xdisplay, win, &attrs))
+     goto TRAP_POP;
+ 
+-  if (attrs.depth == 1)
++  if (!XGetGeometry (xdisplay, xpixmap, &root, &rx, &ry, &rw, &rh, &rbw, &depth))
++    goto TRAP_POP;
++
++  if (depth == 1)
+     {
+       surface = cairo_xlib_surface_create_for_bitmap (xdisplay,
+                                                       xpixmap,
+@@ -746,14 +752,27 @@
+     }
+   else
+     {
++      Visual *visual = attrs.visual;
++      if (depth != (unsigned int) attrs.depth)
++        {
++          XVisualInfo vinfo;
++          if (XMatchVisualInfo (xdisplay, XScreenNumberOfScreen (attrs.screen),
++                                (int) depth, TrueColor, &vinfo))
++            visual = vinfo.visual;
++          else
++            goto TRAP_POP;
++        }
+       surface = cairo_xlib_surface_create (xdisplay,
+                                            xpixmap,
+-                                           attrs.visual,
++                                           visual,
+                                            width, height);
+     }
+ 
+-  pixbuf = gdk_pixbuf_get_from_surface (surface, 0, 0, width, height);
+-  cairo_surface_destroy (surface);
++  if (surface != NULL)
++    {
++      pixbuf = gdk_pixbuf_get_from_surface (surface, 0, 0, width, height);
++      cairo_surface_destroy (surface);
++    }
+ 
+ TRAP_POP:
+   gdk_flush();
