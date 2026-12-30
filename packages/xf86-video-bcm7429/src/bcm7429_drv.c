@@ -1,0 +1,1381 @@
+/*
+ * xf86-video-bcm7429 - X.Org EXA 2D Hardware-Accelerated DDX Driver
+ * for Broadcom BCM7429B0 (BVN GFD_0 /dev/fb0 + M2MC 0x10460000 2D Blitter)
+ *
+ * SPDX-License-Identifier: MIT
+ *
+ * Features:
+ *   - Direct /dev/fb0 cached VRAM (MIPS32 CCA=3) with zero ShadowFB overhead
+ *     and zero dependency on libfbdevhw.so
+ *   - Runtime LoaderSymbol() binding to libexa.so (MIPS32 RTLD_NOW safe)
+ *   - Offscreen EXA pixmap pool in reserved fb_mem (~23.6 MB on 32 MB carveout)
+ *   - 128-byte aligned pixmap offsets & pitches (matches BMIPS5000 L2 cache lines)
+ *   - Batched M2MC 2D hardware acceleration (up to 64 chained DMA packets / IRQ):
+ *       * Solid fills (all 16 X11 ALU ROPs including GXxor wireframe drags)
+ *       * Overlap-safe CopyArea / window moves / scrolling (all 4 directions)
+ *       * XRender Composite: PictOpSrc, PictOpOver (premul & solid), PictOpAdd,
+ *         and Solid + A8 mask antialiased glyph rendering
+ *   - Exact L2 cache coherency via BCM7429_FB_CACHE_SYNC on UTS/DFS/Prepare/FinishAccess
+ *   - Clean fallback to unaccelerated fb if running on a kernel without M2MC ioctls
+ */
+
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/fb.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <xorg-server.h>
+#include <xf86.h>
+#include <xf86_OSproc.h>
+#include <mipointer.h>
+#include <micmap.h>
+#include <colormapst.h>
+#include <xf86cmap.h>
+#include <fb.h>
+#include <exa.h>
+#include <picturestr.h>
+#include <mipict.h>
+#include <X11/Xfuncproto.h>
+
+#include "bcm7429_fb_uapi.h"
+
+#define BCM7429_DRV_NAME	"bcm7429"
+#define BCM7429_DRIVER_NAME	"BCM7429"
+#define BCM7429_VERSION_MAJOR	0
+#define BCM7429_VERSION_MINOR	1
+#define BCM7429_VERSION_PATCH	0
+#define BCM7429_VERSION_CURRENT	((BCM7429_VERSION_MAJOR << 20) | \
+				 (BCM7429_VERSION_MINOR << 10) | \
+				 BCM7429_VERSION_PATCH)
+
+#define BCM7429_BATCH_CAP	64U
+
+enum {
+	OPTION_FBDEV = 0,
+	OPTION_ACCEL,
+	OPTION_COMPOSITE,
+};
+
+static const OptionInfoRec bcm7429_options[] = {
+	{ OPTION_FBDEV,     "fbdev",     OPTV_STRING,  {0}, FALSE },
+	{ OPTION_ACCEL,     "Accel",     OPTV_BOOLEAN, {0}, FALSE },
+	{ OPTION_COMPOSITE, "Composite", OPTV_BOOLEAN, {0}, FALSE },
+	{ -1,               NULL,        OPTV_NONE,    {0}, FALSE }
+};
+
+/* X11 4-bit ALU (GXclear..GXset) -> 8-bit M2MC ROP3 (S=0xCC, D=0xAA) */
+static const uint8_t bcm7429_alu_to_rop3[16] = {
+	0x00, /* GXclear        */
+	0x88, /* GXand          */
+	0x44, /* GXandReverse   */
+	0xcc, /* GXcopy         */
+	0x22, /* GXandInverted  */
+	0xaa, /* GXnoop         */
+	0x66, /* GXxor          */
+	0xee, /* GXor           */
+	0x11, /* GXnor          */
+	0x99, /* GXequiv        */
+	0x55, /* GXinvert       */
+	0xdd, /* GXorReverse    */
+	0x33, /* GXcopyInverted */
+	0xbb, /* GXorInverted   */
+	0x77, /* GXnand         */
+	0xff, /* GXset          */
+};
+
+/* Runtime-resolved libexa.so entrypoints (avoids RTLD_NOW load failure) */
+typedef ExaDriverPtr (*pfn_exaDriverAlloc)(void);
+typedef Bool (*pfn_exaDriverInit)(ScreenPtr pScreen, ExaDriverPtr pScreenInfo);
+typedef void (*pfn_exaDriverFini)(ScreenPtr pScreen);
+typedef unsigned long (*pfn_exaGetPixmapOffset)(PixmapPtr pPix);
+typedef unsigned long (*pfn_exaGetPixmapPitch)(PixmapPtr pPix);
+
+typedef struct {
+	const char *fb_path;
+	int fb_fd;
+	struct fb_fix_screeninfo fix;
+	struct fb_var_screeninfo var;
+	uint8_t *fbmem;
+	size_t fbmem_len;
+	int line_length;
+	uint32_t vram_size;
+	struct bcm7429_fb_caps caps;
+
+	Bool use_exa;
+	Bool use_composite;
+	ExaDriverPtr exa;
+	pfn_exaDriverAlloc fn_exaDriverAlloc;
+	pfn_exaDriverInit fn_exaDriverInit;
+	pfn_exaDriverFini fn_exaDriverFini;
+	pfn_exaGetPixmapOffset fn_exaGetPixmapOffset;
+	pfn_exaGetPixmapPitch fn_exaGetPixmapPitch;
+
+	OptionInfoPtr options;
+	DisplayModeRec builtin_mode;
+
+	CloseScreenProcPtr CloseScreen;
+	ScreenBlockHandlerProcPtr BlockHandler;
+	EntityInfoPtr pEnt;
+
+	/* Batched M2MC command queue */
+	struct bcm7429_fb_blit_op batch[BCM7429_BATCH_CAP];
+	uint32_t batch_count;
+	uint32_t batch_max;
+	uint32_t sync_marker;
+
+	/* Dirty VRAM byte interval written by M2MC since last CPU invalidation */
+	Bool gpu_dirty;
+	uint32_t gpu_dirty_lo;
+	uint32_t gpu_dirty_hi;
+
+	/* Active PrepareSolid state */
+	uint32_t solid_color;
+	uint32_t solid_fmt;
+	uint8_t  solid_rop;
+
+	/* Active PrepareCopy state */
+	PixmapPtr copy_src;
+	uint32_t  copy_src_fmt;
+	uint32_t  copy_dst_fmt;
+	uint8_t   copy_rop;
+
+	/* Active PrepareComposite state */
+	PixmapPtr comp_src;
+	PixmapPtr comp_mask;
+	uint32_t  comp_src_fmt;
+	uint32_t  comp_dst_fmt;
+	uint32_t  comp_color;
+	uint8_t   comp_op_type;   /* BCM7429_OP_* */
+	uint8_t   comp_blend;     /* BCM7429_BLEND_* */
+} BCM7429Rec, *BCM7429Ptr;
+
+#define BCM7429PTR(p) ((BCM7429Ptr)((p)->driverPrivate))
+
+/* ==================== Low-level Kernel Helpers ==================== */
+
+static void bcm7429_mark_gpu_dirty(BCM7429Ptr priv, uint32_t off, uint32_t len)
+{
+	uint32_t hi = off + len;
+
+	if (hi > priv->vram_size)
+		hi = priv->vram_size;
+	if (!priv->gpu_dirty) {
+		priv->gpu_dirty = TRUE;
+		priv->gpu_dirty_lo = off;
+		priv->gpu_dirty_hi = hi;
+	} else {
+		if (off < priv->gpu_dirty_lo)
+			priv->gpu_dirty_lo = off;
+		if (hi > priv->gpu_dirty_hi)
+			priv->gpu_dirty_hi = hi;
+	}
+}
+
+static void bcm7429_flush_batch(BCM7429Ptr priv)
+{
+	struct bcm7429_fb_blit_batch b;
+
+	if (!priv->batch_count)
+		return;
+
+	b.ops_ptr = (uint64_t)(uintptr_t)priv->batch;
+	b.count = priv->batch_count;
+	b.flags = 0;
+
+	if (ioctl(priv->fb_fd, BCM7429_FB_BLIT_BATCH, &b) < 0) {
+		static int err_logged;
+		if (err_logged < 5) {
+			xf86Msg(X_WARNING,
+				"bcm7429: BCM7429_FB_BLIT_BATCH(%u) failed: %s\n",
+				priv->batch_count, strerror(errno));
+			err_logged++;
+		}
+	}
+	priv->batch_count = 0;
+}
+
+static void bcm7429_queue_op(BCM7429Ptr priv, const struct bcm7429_fb_blit_op *op,
+			     uint32_t dst_bpp)
+{
+	uint32_t dirty_lo, dirty_hi;
+
+	if (priv->batch_count >= priv->batch_max)
+		bcm7429_flush_batch(priv);
+
+	priv->batch[priv->batch_count++] = *op;
+
+	dirty_lo = op->dst_offset + (uint32_t)op->dst_y * op->dst_pitch;
+	dirty_hi = op->dst_offset +
+		   (uint32_t)(op->dst_y + op->height - 1U) * op->dst_pitch +
+		   (uint32_t)(op->dst_x + op->width) * dst_bpp;
+	bcm7429_mark_gpu_dirty(priv, dirty_lo, dirty_hi - dirty_lo);
+
+	if (priv->batch_count >= priv->batch_max)
+		bcm7429_flush_batch(priv);
+}
+
+static void bcm7429_cache_sync_flat(BCM7429Ptr priv, uint32_t off, uint32_t len,
+				    uint32_t flags)
+{
+	struct bcm7429_fb_cache_sync s;
+
+	if (!len || off >= priv->vram_size)
+		return;
+	if (len > priv->vram_size - off)
+		len = priv->vram_size - off;
+
+	memset(&s, 0, sizeof(s));
+	s.offset = off;
+	s.pitch = 0;
+	s.width = len;
+	s.flags = flags;
+	(void)ioctl(priv->fb_fd, BCM7429_FB_CACHE_SYNC, &s);
+}
+
+static void bcm7429_cache_sync_rect(BCM7429Ptr priv, uint32_t off, uint32_t pitch,
+				    uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+				    uint32_t bpp, uint32_t flags)
+{
+	struct bcm7429_fb_cache_sync s;
+
+	if (!w || !h)
+		return;
+
+	memset(&s, 0, sizeof(s));
+	s.offset = off;
+	s.pitch = pitch;
+	s.x = x;
+	s.y = y;
+	s.width = w;
+	s.height = h;
+	s.bpp = bpp;
+	s.flags = flags;
+	(void)ioctl(priv->fb_fd, BCM7429_FB_CACHE_SYNC, &s);
+}
+
+static Bool bcm7429_pixmap_fmt(PixmapPtr pPix, uint32_t *fmt_out, uint32_t *bpp_out)
+{
+	switch (pPix->drawable.bitsPerPixel) {
+	case 32:
+		*bpp_out = 4U;
+		*fmt_out = (pPix->drawable.depth == 32) ?
+			   BCM7429_PIXFMT_ARGB8888 : BCM7429_PIXFMT_XRGB8888;
+		return TRUE;
+	case 16:
+		if (pPix->drawable.depth == 16) {
+			*bpp_out = 2U;
+			*fmt_out = BCM7429_PIXFMT_RGB565;
+			return TRUE;
+		}
+		return FALSE;
+	case 8:
+		if (pPix->drawable.depth == 8) {
+			*bpp_out = 1U;
+			*fmt_out = BCM7429_PIXFMT_A8;
+			return TRUE;
+		}
+		return FALSE;
+	default:
+		return FALSE;
+	}
+}
+
+static Bool bcm7429_pict_fmt(CARD32 pict_fmt, uint32_t *fmt_out, uint32_t *bpp_out)
+{
+	switch (pict_fmt) {
+	case PICT_a8r8g8b8:
+		*fmt_out = BCM7429_PIXFMT_ARGB8888;
+		*bpp_out = 4U;
+		return TRUE;
+	case PICT_x8r8g8b8:
+		*fmt_out = BCM7429_PIXFMT_XRGB8888;
+		*bpp_out = 4U;
+		return TRUE;
+	case PICT_r5g6b5:
+		*fmt_out = BCM7429_PIXFMT_RGB565;
+		*bpp_out = 2U;
+		return TRUE;
+	case PICT_a8:
+		*fmt_out = BCM7429_PIXFMT_A8;
+		*bpp_out = 1U;
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+static uint32_t bcm7429_fmt_bpp(uint32_t fmt)
+{
+	switch (fmt) {
+	case BCM7429_PIXFMT_A8:
+		return 1U;
+	case BCM7429_PIXFMT_RGB565:
+		return 2U;
+	default:
+		return 4U;
+	}
+}
+
+/* ==================== EXA Acceleration Hooks ==================== */
+
+static int bcm7429_exa_mark_sync(ScreenPtr pScreen)
+{
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+
+	return (int)(++priv->sync_marker);
+}
+
+static void bcm7429_exa_wait_marker(ScreenPtr pScreen, int marker)
+{
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+
+	(void)marker;
+	bcm7429_flush_batch(priv);
+}
+
+static Bool bcm7429_exa_prepare_access(PixmapPtr pPix, int index)
+{
+	ScreenPtr pScreen = pPix->drawable.pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	uint32_t off = (uint32_t)priv->fn_exaGetPixmapOffset(pPix);
+	uint32_t pitch = (uint32_t)priv->fn_exaGetPixmapPitch(pPix);
+	uint32_t size = pitch * (uint32_t)pPix->drawable.height;
+
+	(void)index;
+
+	bcm7429_flush_batch(priv);
+
+	if (priv->gpu_dirty) {
+		uint32_t pix_lo = off;
+		uint32_t pix_hi = off + size;
+		uint32_t ov_lo = (pix_lo > priv->gpu_dirty_lo) ? pix_lo : priv->gpu_dirty_lo;
+		uint32_t ov_hi = (pix_hi < priv->gpu_dirty_hi) ? pix_hi : priv->gpu_dirty_hi;
+
+		if (ov_lo < ov_hi)
+			bcm7429_cache_sync_flat(priv, ov_lo, ov_hi - ov_lo,
+						BCM7429_SYNC_INV);
+
+		if (ov_lo <= priv->gpu_dirty_lo && ov_hi >= priv->gpu_dirty_hi)
+			priv->gpu_dirty = FALSE;
+	}
+
+	return TRUE;
+}
+
+static void bcm7429_exa_finish_access(PixmapPtr pPix, int index)
+{
+	ScreenPtr pScreen = pPix->drawable.pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+
+	if (index == EXA_PREPARE_DEST || index == EXA_PREPARE_AUX_DEST) {
+		uint32_t off = (uint32_t)priv->fn_exaGetPixmapOffset(pPix);
+		uint32_t pitch = (uint32_t)priv->fn_exaGetPixmapPitch(pPix);
+		uint32_t size = pitch * (uint32_t)pPix->drawable.height;
+
+		bcm7429_cache_sync_flat(priv, off, size, BCM7429_SYNC_WBACK_INV);
+	}
+}
+
+static Bool bcm7429_exa_upload_to_screen(PixmapPtr pDst, int x, int y,
+					 int w, int h, char *src, int src_pitch)
+{
+	ScreenPtr pScreen = pDst->drawable.pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	uint32_t off = (uint32_t)priv->fn_exaGetPixmapOffset(pDst);
+	uint32_t dst_pitch = (uint32_t)priv->fn_exaGetPixmapPitch(pDst);
+	uint32_t bpp = (uint32_t)(pDst->drawable.bitsPerPixel >> 3);
+	uint8_t *dst_ptr;
+	uint32_t row_bytes;
+	int row;
+
+	if (w <= 0 || h <= 0 || !bpp)
+		return TRUE;
+	if (off + (uint32_t)(y + h) * dst_pitch > priv->vram_size)
+		return FALSE;
+
+	bcm7429_flush_batch(priv);
+
+	if (priv->gpu_dirty) {
+		uint32_t rect_lo = off + (uint32_t)y * dst_pitch;
+		uint32_t rect_hi = off + (uint32_t)(y + h) * dst_pitch;
+		if (rect_lo < priv->gpu_dirty_hi && priv->gpu_dirty_lo < rect_hi)
+			bcm7429_cache_sync_rect(priv, off, dst_pitch,
+						(uint32_t)x, (uint32_t)y,
+						(uint32_t)w, (uint32_t)h,
+						bpp, BCM7429_SYNC_INV);
+	}
+
+	row_bytes = (uint32_t)w * bpp;
+	dst_ptr = priv->fbmem + off + (uint32_t)y * dst_pitch + (uint32_t)x * bpp;
+	for (row = 0; row < h; row++) {
+		memcpy(dst_ptr, src, row_bytes);
+		dst_ptr += dst_pitch;
+		src += src_pitch;
+	}
+
+	bcm7429_cache_sync_rect(priv, off, dst_pitch,
+				(uint32_t)x, (uint32_t)y,
+				(uint32_t)w, (uint32_t)h,
+				bpp, BCM7429_SYNC_WBACK_INV);
+	return TRUE;
+}
+
+static Bool bcm7429_exa_download_from_screen(PixmapPtr pSrc, int x, int y,
+					     int w, int h, char *dst,
+					     int dst_pitch)
+{
+	ScreenPtr pScreen = pSrc->drawable.pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	uint32_t off = (uint32_t)priv->fn_exaGetPixmapOffset(pSrc);
+	uint32_t src_pitch = (uint32_t)priv->fn_exaGetPixmapPitch(pSrc);
+	uint32_t bpp = (uint32_t)(pSrc->drawable.bitsPerPixel >> 3);
+	const uint8_t *src_ptr;
+	uint32_t row_bytes;
+	int row;
+
+	if (w <= 0 || h <= 0 || !bpp)
+		return TRUE;
+	if (off + (uint32_t)(y + h) * src_pitch > priv->vram_size)
+		return FALSE;
+
+	bcm7429_flush_batch(priv);
+
+	if (priv->gpu_dirty) {
+		uint32_t rect_lo = off + (uint32_t)y * src_pitch;
+		uint32_t rect_hi = off + (uint32_t)(y + h) * src_pitch;
+		if (rect_lo < priv->gpu_dirty_hi && priv->gpu_dirty_lo < rect_hi)
+			bcm7429_cache_sync_rect(priv, off, src_pitch,
+						(uint32_t)x, (uint32_t)y,
+						(uint32_t)w, (uint32_t)h,
+						bpp, BCM7429_SYNC_INV);
+	}
+
+	row_bytes = (uint32_t)w * bpp;
+	src_ptr = priv->fbmem + off + (uint32_t)y * src_pitch + (uint32_t)x * bpp;
+	for (row = 0; row < h; row++) {
+		memcpy(dst, src_ptr, row_bytes);
+		src_ptr += src_pitch;
+		dst += dst_pitch;
+	}
+	return TRUE;
+}
+
+static Bool bcm7429_exa_prepare_solid(PixmapPtr pPixmap, int alu, Pixel planemask,
+				      Pixel fg)
+{
+	ScreenPtr pScreen = pPixmap->drawable.pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	uint32_t fmt, bpp;
+	uint8_t rop;
+
+	if (!EXA_PM_IS_SOLID(&pPixmap->drawable, planemask))
+		return FALSE;
+	if (alu < 0 || alu >= 16)
+		return FALSE;
+	if (!bcm7429_pixmap_fmt(pPixmap, &fmt, &bpp))
+		return FALSE;
+
+	rop = bcm7429_alu_to_rop3[alu];
+	if (rop == 0x00U) {
+		fg = 0;
+		rop = 0xccU;
+	} else if (rop == 0xffU) {
+		fg = 0xffffffffU;
+		rop = 0xccU;
+	}
+
+	if (fmt == BCM7429_PIXFMT_A8) {
+		priv->solid_color = ((uint32_t)(fg & 0xffU)) << 24;
+	} else if (fmt == BCM7429_PIXFMT_RGB565) {
+		uint32_t r = ((fg >> 11) & 0x1fU);
+		uint32_t g = ((fg >> 5) & 0x3fU);
+		uint32_t b = (fg & 0x1fU);
+		priv->solid_color = 0xff000000U |
+				    (((r << 3) | (r >> 2)) << 16) |
+				    (((g << 2) | (g >> 4)) << 8) |
+				    ((b << 3) | (b >> 2));
+	} else if (fmt == BCM7429_PIXFMT_XRGB8888 && rop == 0xccU) {
+		priv->solid_color = (uint32_t)fg | 0xff000000U;
+	} else {
+		priv->solid_color = (uint32_t)fg;
+	}
+
+	priv->solid_fmt = fmt;
+	priv->solid_rop = rop;
+	return TRUE;
+}
+
+static void bcm7429_exa_solid(PixmapPtr pPixmap, int x1, int y1, int x2, int y2)
+{
+	ScreenPtr pScreen = pPixmap->drawable.pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	struct bcm7429_fb_blit_op op;
+	int w = x2 - x1;
+	int h = y2 - y1;
+
+	if (w <= 0 || h <= 0)
+		return;
+
+	memset(&op, 0, sizeof(op));
+	op.op = BCM7429_OP_SOLID_FILL;
+	op.dst_offset = (uint32_t)priv->fn_exaGetPixmapOffset(pPixmap);
+	op.dst_pitch = (uint32_t)priv->fn_exaGetPixmapPitch(pPixmap);
+	op.dst_fmt = priv->solid_fmt;
+	op.dst_x = (uint16_t)x1;
+	op.dst_y = (uint16_t)y1;
+	op.width = (uint16_t)w;
+	op.height = (uint16_t)h;
+	op.color = priv->solid_color;
+	op.rop = priv->solid_rop;
+
+	bcm7429_queue_op(priv, &op, bcm7429_fmt_bpp(priv->solid_fmt));
+}
+
+static void bcm7429_exa_done_solid(PixmapPtr pPixmap)
+{
+	(void)pPixmap;
+}
+
+static Bool bcm7429_exa_prepare_copy(PixmapPtr pSrcPixmap, PixmapPtr pDstPixmap,
+				     int dx, int dy, int alu, Pixel planemask)
+{
+	ScreenPtr pScreen = pDstPixmap->drawable.pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	uint32_t src_fmt, src_bpp, dst_fmt, dst_bpp;
+	uint8_t rop;
+
+	(void)dx;
+	(void)dy;
+
+	if (!EXA_PM_IS_SOLID(&pDstPixmap->drawable, planemask))
+		return FALSE;
+	if (alu < 0 || alu >= 16)
+		return FALSE;
+	if (!bcm7429_pixmap_fmt(pSrcPixmap, &src_fmt, &src_bpp))
+		return FALSE;
+	if (!bcm7429_pixmap_fmt(pDstPixmap, &dst_fmt, &dst_bpp))
+		return FALSE;
+
+	rop = bcm7429_alu_to_rop3[alu];
+	if (rop == 0x00U || rop == 0xffU)
+		return FALSE;
+
+	priv->copy_src = pSrcPixmap;
+	priv->copy_src_fmt = src_fmt;
+	priv->copy_dst_fmt = dst_fmt;
+	priv->copy_rop = rop;
+	return TRUE;
+}
+
+static void bcm7429_exa_copy(PixmapPtr pDstPixmap, int srcX, int srcY,
+			     int dstX, int dstY, int width, int height)
+{
+	ScreenPtr pScreen = pDstPixmap->drawable.pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	struct bcm7429_fb_blit_op op;
+
+	if (width <= 0 || height <= 0)
+		return;
+
+	memset(&op, 0, sizeof(op));
+	op.op = BCM7429_OP_COPY;
+	op.src_offset = (uint32_t)priv->fn_exaGetPixmapOffset(priv->copy_src);
+	op.src_pitch = (uint32_t)priv->fn_exaGetPixmapPitch(priv->copy_src);
+	op.src_fmt = priv->copy_src_fmt;
+	op.src_x = (uint16_t)srcX;
+	op.src_y = (uint16_t)srcY;
+	op.dst_offset = (uint32_t)priv->fn_exaGetPixmapOffset(pDstPixmap);
+	op.dst_pitch = (uint32_t)priv->fn_exaGetPixmapPitch(pDstPixmap);
+	op.dst_fmt = priv->copy_dst_fmt;
+	op.dst_x = (uint16_t)dstX;
+	op.dst_y = (uint16_t)dstY;
+	op.width = (uint16_t)width;
+	op.height = (uint16_t)height;
+	op.rop = priv->copy_rop;
+
+	bcm7429_queue_op(priv, &op, bcm7429_fmt_bpp(priv->copy_dst_fmt));
+}
+
+static void bcm7429_exa_done_copy(PixmapPtr pDstPixmap)
+{
+	(void)pDstPixmap;
+}
+
+static Bool bcm7429_is_solid_pict(PicturePtr pPict)
+{
+	if (!pPict)
+		return FALSE;
+	if (!pPict->pDrawable)
+		return pPict->pSourcePict &&
+		       pPict->pSourcePict->type == SourcePictTypeSolidFill;
+	return pPict->repeat && pPict->pDrawable->width == 1 &&
+	       pPict->pDrawable->height == 1;
+}
+
+static Bool bcm7429_extract_solid_color(BCM7429Ptr priv, PicturePtr pPict,
+					PixmapPtr pPix, uint32_t *color_out)
+{
+	if (!pPict->pDrawable) {
+		if (!pPict->pSourcePict ||
+		    pPict->pSourcePict->type != SourcePictTypeSolidFill)
+			return FALSE;
+		*color_out = pPict->pSourcePict->solidFill.color;
+		return TRUE;
+	}
+
+	if (!pPix)
+		return FALSE;
+
+	bcm7429_flush_batch(priv);
+	{
+		uint32_t off = (uint32_t)priv->fn_exaGetPixmapOffset(pPix);
+		uint32_t px;
+
+		if (priv->gpu_dirty && off < priv->gpu_dirty_hi &&
+		    priv->gpu_dirty_lo < off + 4U)
+			bcm7429_cache_sync_flat(priv, off, 4U, BCM7429_SYNC_INV);
+
+		switch (pPict->format) {
+		case PICT_a8r8g8b8:
+			px = *(const uint32_t *)(priv->fbmem + off);
+			*color_out = px;
+			return TRUE;
+		case PICT_x8r8g8b8:
+			px = *(const uint32_t *)(priv->fbmem + off);
+			*color_out = px | 0xff000000U;
+			return TRUE;
+		default:
+			return FALSE;
+		}
+	}
+}
+
+static Bool bcm7429_exa_check_composite(int op, PicturePtr pSrcPicture,
+					PicturePtr pMaskPicture,
+					PicturePtr pDstPicture)
+{
+	uint32_t src_fmt, src_bpp, dst_fmt, dst_bpp;
+
+	if (op != PictOpSrc && op != PictOpOver && op != PictOpAdd)
+		return FALSE;
+	if (!pSrcPicture || !pDstPicture)
+		return FALSE;
+	if (pSrcPicture->transform || pSrcPicture->alphaMap ||
+	    pDstPicture->alphaMap)
+		return FALSE;
+	if (!bcm7429_pict_fmt(pDstPicture->format, &dst_fmt, &dst_bpp))
+		return FALSE;
+
+	if (pMaskPicture) {
+		if (pMaskPicture->transform || pMaskPicture->alphaMap ||
+		    pMaskPicture->componentAlpha || pMaskPicture->repeat)
+			return FALSE;
+		if (!pMaskPicture->pDrawable || pMaskPicture->format != PICT_a8)
+			return FALSE;
+		if (op != PictOpOver || !bcm7429_is_solid_pict(pSrcPicture))
+			return FALSE;
+		if (dst_fmt == BCM7429_PIXFMT_A8)
+			return FALSE;
+		return TRUE;
+	}
+
+	if (bcm7429_is_solid_pict(pSrcPicture)) {
+		if (op != PictOpSrc && op != PictOpOver)
+			return FALSE;
+		return TRUE;
+	}
+
+	if (!pSrcPicture->pDrawable || pSrcPicture->repeat)
+		return FALSE;
+	if (!bcm7429_pict_fmt(pSrcPicture->format, &src_fmt, &src_bpp))
+		return FALSE;
+	if (src_fmt == BCM7429_PIXFMT_A8 && dst_fmt != BCM7429_PIXFMT_A8)
+		return FALSE;
+
+	return TRUE;
+}
+
+static Bool bcm7429_exa_prepare_composite(int op, PicturePtr pSrcPicture,
+					  PicturePtr pMaskPicture,
+					  PicturePtr pDstPicture,
+					  PixmapPtr pSrc, PixmapPtr pMask,
+					  PixmapPtr pDst)
+{
+	ScreenPtr pScreen = pDst->drawable.pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	uint32_t src_fmt = 0, src_bpp = 0, dst_fmt = 0, dst_bpp = 0;
+
+	if (!bcm7429_pict_fmt(pDstPicture->format, &dst_fmt, &dst_bpp))
+		return FALSE;
+
+	priv->comp_src = NULL;
+	priv->comp_mask = NULL;
+	priv->comp_dst_fmt = dst_fmt;
+	priv->comp_color = 0;
+
+	if (pMaskPicture) {
+		uint32_t color;
+
+		if (!pMask || op != PictOpOver)
+			return FALSE;
+		if (!bcm7429_extract_solid_color(priv, pSrcPicture, pSrc, &color))
+			return FALSE;
+		if ((color >> 24) != 0xffU)
+			return FALSE;
+
+		priv->comp_mask = pMask;
+		priv->comp_src_fmt = BCM7429_PIXFMT_A8;
+		priv->comp_color = color;
+		priv->comp_op_type = BCM7429_OP_COMPOSITE;
+		priv->comp_blend = BCM7429_BLEND_SOLID_MASK_A8;
+		return TRUE;
+	}
+
+	if (bcm7429_is_solid_pict(pSrcPicture)) {
+		uint32_t color;
+
+		if (!bcm7429_extract_solid_color(priv, pSrcPicture, pSrc, &color))
+			return FALSE;
+
+		priv->comp_color = color;
+		if (op == PictOpSrc || (op == PictOpOver && (color >> 24) == 0xffU)) {
+			priv->comp_op_type = BCM7429_OP_SOLID_FILL;
+			priv->comp_blend = BCM7429_BLEND_SRC;
+		} else if (op == PictOpOver) {
+			priv->comp_op_type = BCM7429_OP_COMPOSITE;
+			priv->comp_blend = BCM7429_BLEND_SOLID_OVER;
+		} else {
+			return FALSE;
+		}
+		return TRUE;
+	}
+
+	if (!pSrc || !bcm7429_pict_fmt(pSrcPicture->format, &src_fmt, &src_bpp))
+		return FALSE;
+
+	priv->comp_src = pSrc;
+	priv->comp_src_fmt = src_fmt;
+
+	if (op == PictOpSrc ||
+	    (op == PictOpOver && (src_fmt == BCM7429_PIXFMT_XRGB8888 ||
+				  src_fmt == BCM7429_PIXFMT_RGB565))) {
+		priv->comp_op_type = BCM7429_OP_COPY;
+		priv->comp_blend = BCM7429_BLEND_SRC;
+	} else if (op == PictOpOver) {
+		priv->comp_op_type = BCM7429_OP_COMPOSITE;
+		priv->comp_blend = BCM7429_BLEND_OVER;
+	} else if (op == PictOpAdd) {
+		priv->comp_op_type = BCM7429_OP_COMPOSITE;
+		priv->comp_blend = BCM7429_BLEND_ADD;
+	} else {
+		return FALSE;
+	}
+	return TRUE;
+}
+
+static void bcm7429_exa_composite(PixmapPtr pDst, int srcX, int srcY,
+				  int maskX, int maskY, int dstX, int dstY,
+				  int width, int height)
+{
+	ScreenPtr pScreen = pDst->drawable.pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	struct bcm7429_fb_blit_op op;
+
+	if (width <= 0 || height <= 0)
+		return;
+
+	memset(&op, 0, sizeof(op));
+	op.op = priv->comp_op_type;
+	op.blend_op = priv->comp_blend;
+	op.dst_offset = (uint32_t)priv->fn_exaGetPixmapOffset(pDst);
+	op.dst_pitch = (uint32_t)priv->fn_exaGetPixmapPitch(pDst);
+	op.dst_fmt = priv->comp_dst_fmt;
+	op.dst_x = (uint16_t)dstX;
+	op.dst_y = (uint16_t)dstY;
+	op.width = (uint16_t)width;
+	op.height = (uint16_t)height;
+	op.color = priv->comp_color;
+	op.rop = 0xccU;
+
+	if (priv->comp_mask) {
+		op.src_offset = (uint32_t)priv->fn_exaGetPixmapOffset(priv->comp_mask);
+		op.src_pitch = (uint32_t)priv->fn_exaGetPixmapPitch(priv->comp_mask);
+		op.src_fmt = BCM7429_PIXFMT_A8;
+		op.src_x = (uint16_t)maskX;
+		op.src_y = (uint16_t)maskY;
+	} else if (priv->comp_src) {
+		op.src_offset = (uint32_t)priv->fn_exaGetPixmapOffset(priv->comp_src);
+		op.src_pitch = (uint32_t)priv->fn_exaGetPixmapPitch(priv->comp_src);
+		op.src_fmt = priv->comp_src_fmt;
+		op.src_x = (uint16_t)srcX;
+		op.src_y = (uint16_t)srcY;
+	}
+
+	bcm7429_queue_op(priv, &op, bcm7429_fmt_bpp(priv->comp_dst_fmt));
+}
+
+static void bcm7429_exa_done_composite(PixmapPtr pDst)
+{
+	(void)pDst;
+}
+
+/* ==================== Direct /dev/fb0 Lifecycle ==================== */
+
+static Bool bcm7429_save_screen(ScreenPtr pScreen, int mode)
+{
+	(void)pScreen;
+	(void)mode;
+	return TRUE;
+}
+
+static void bcm7429_load_palette(ScrnInfoPtr pScrn, int numColors, int *indices,
+				 LOCO *colors, VisualPtr pVisual)
+{
+	(void)pScrn;
+	(void)numColors;
+	(void)indices;
+	(void)colors;
+	(void)pVisual;
+}
+
+static Bool bcm7429_switch_mode(ScrnInfoPtr pScrn, DisplayModePtr mode)
+{
+	(void)pScrn;
+	(void)mode;
+	return TRUE;
+}
+
+static void bcm7429_adjust_frame(ScrnInfoPtr pScrn, int x, int y)
+{
+	(void)pScrn;
+	(void)x;
+	(void)y;
+}
+
+static ModeStatus bcm7429_valid_mode(ScrnInfoPtr pScrn, DisplayModePtr mode,
+				     Bool verbose, int flags)
+{
+	(void)pScrn;
+	(void)mode;
+	(void)verbose;
+	(void)flags;
+	return MODE_OK;
+}
+
+static void bcm7429_block_handler(ScreenPtr pScreen, void *pTimeout)
+{
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+
+	bcm7429_flush_batch(priv);
+
+	pScreen->BlockHandler = priv->BlockHandler;
+	pScreen->BlockHandler(pScreen, pTimeout);
+	priv->BlockHandler = pScreen->BlockHandler;
+	pScreen->BlockHandler = bcm7429_block_handler;
+}
+
+static Bool bcm7429_init_exa(ScreenPtr pScreen, ScrnInfoPtr pScrn, BCM7429Ptr priv)
+{
+	ExaDriverPtr exa;
+	uint32_t front_size;
+
+	if (!xf86LoadSubModule(pScrn, "exa")) {
+		xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+			   "Failed to load EXA module; falling back to unaccelerated fb\n");
+		return FALSE;
+	}
+
+	priv->fn_exaDriverAlloc = (pfn_exaDriverAlloc)LoaderSymbol("exaDriverAlloc");
+	priv->fn_exaDriverInit = (pfn_exaDriverInit)LoaderSymbol("exaDriverInit");
+	priv->fn_exaDriverFini = (pfn_exaDriverFini)LoaderSymbol("exaDriverFini");
+	priv->fn_exaGetPixmapOffset = (pfn_exaGetPixmapOffset)LoaderSymbol("exaGetPixmapOffset");
+	priv->fn_exaGetPixmapPitch = (pfn_exaGetPixmapPitch)LoaderSymbol("exaGetPixmapPitch");
+
+	if (!priv->fn_exaDriverAlloc || !priv->fn_exaDriverInit ||
+	    !priv->fn_exaDriverFini || !priv->fn_exaGetPixmapOffset ||
+	    !priv->fn_exaGetPixmapPitch) {
+		xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+			   "Failed to resolve EXA symbols; disabling EXA\n");
+		return FALSE;
+	}
+
+	exa = priv->fn_exaDriverAlloc();
+	if (!exa)
+		return FALSE;
+
+	front_size = (uint32_t)priv->line_length * (uint32_t)pScrn->virtualY;
+	front_size = (front_size + 127U) & ~127U;
+
+	exa->exa_major = EXA_VERSION_MAJOR;
+	exa->exa_minor = EXA_VERSION_MINOR;
+	exa->memoryBase = priv->fbmem;
+	exa->offScreenBase = front_size;
+	exa->memorySize = priv->vram_size;
+	exa->pixmapOffsetAlign = 128;
+	exa->pixmapPitchAlign = 128;
+	exa->maxX = 4096;
+	exa->maxY = 4096;
+	exa->flags = EXA_OFFSCREEN_PIXMAPS |
+		     EXA_SUPPORTS_PREPARE_AUX |
+		     EXA_SUPPORTS_OFFSCREEN_OVERLAPS;
+
+	exa->MarkSync = bcm7429_exa_mark_sync;
+	exa->WaitMarker = bcm7429_exa_wait_marker;
+	exa->PrepareAccess = bcm7429_exa_prepare_access;
+	exa->FinishAccess = bcm7429_exa_finish_access;
+	exa->UploadToScreen = bcm7429_exa_upload_to_screen;
+	exa->DownloadFromScreen = bcm7429_exa_download_from_screen;
+
+	exa->PrepareSolid = bcm7429_exa_prepare_solid;
+	exa->Solid = bcm7429_exa_solid;
+	exa->DoneSolid = bcm7429_exa_done_solid;
+
+	exa->PrepareCopy = bcm7429_exa_prepare_copy;
+	exa->Copy = bcm7429_exa_copy;
+	exa->DoneCopy = bcm7429_exa_done_copy;
+
+	if (priv->use_composite && (priv->caps.caps & BCM7429_FB_CAP_COMPOSITE)) {
+		exa->CheckComposite = bcm7429_exa_check_composite;
+		exa->PrepareComposite = bcm7429_exa_prepare_composite;
+		exa->Composite = bcm7429_exa_composite;
+		exa->DoneComposite = bcm7429_exa_done_composite;
+	}
+
+	if (!priv->fn_exaDriverInit(pScreen, exa)) {
+		free(exa);
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "exaDriverInit() failed\n");
+		return FALSE;
+	}
+
+	priv->exa = exa;
+	xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+		   "BCM7429 M2MC EXA 2D acceleration enabled (VRAM=%.2f MB, offscreen=%.2f MB, batch=%u, composite=%s)\n",
+		   (double)priv->vram_size / (1024.0 * 1024.0),
+		   (double)(priv->vram_size - front_size) / (1024.0 * 1024.0),
+		   priv->batch_max,
+		   (exa->Composite != NULL) ? "on" : "off");
+	return TRUE;
+}
+
+static Bool bcm7429_close_screen(ScreenPtr pScreen)
+{
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+
+	if (priv->exa) {
+		bcm7429_flush_batch(priv);
+		priv->fn_exaDriverFini(pScreen);
+		free(priv->exa);
+		priv->exa = NULL;
+	}
+
+	if (priv->fbmem && priv->fbmem != MAP_FAILED) {
+		munmap(priv->fbmem, priv->fbmem_len);
+		priv->fbmem = NULL;
+	}
+	pScrn->vtSema = FALSE;
+
+	pScreen->BlockHandler = priv->BlockHandler;
+	pScreen->CloseScreen = priv->CloseScreen;
+	return (*pScreen->CloseScreen)(pScreen);
+}
+
+static Bool bcm7429_enter_vt(ScrnInfoPtr pScrn)
+{
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+
+	if (priv->exa)
+		bcm7429_cache_sync_flat(priv, 0, priv->vram_size,
+					BCM7429_SYNC_WBACK_INV);
+	return TRUE;
+}
+
+static void bcm7429_leave_vt(ScrnInfoPtr pScrn)
+{
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+
+	if (priv->exa) {
+		bcm7429_flush_batch(priv);
+		bcm7429_cache_sync_flat(priv, 0, priv->vram_size,
+					BCM7429_SYNC_WBACK_INV);
+	}
+}
+
+static Bool bcm7429_screen_init(ScreenPtr pScreen, int argc, char **argv)
+{
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	VisualPtr visual;
+
+	(void)argc;
+	(void)argv;
+
+	priv->fbmem_len = priv->fix.smem_len;
+	priv->fbmem = mmap(NULL, priv->fbmem_len, PROT_READ | PROT_WRITE,
+			   MAP_SHARED, priv->fb_fd, 0);
+	if (priv->fbmem == MAP_FAILED) {
+		priv->fbmem = NULL;
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+			   "mmap(%s, %zu) failed: %s\n",
+			   priv->fb_path, priv->fbmem_len, strerror(errno));
+		return FALSE;
+	}
+
+	miClearVisualTypes();
+	if (!miSetVisualTypes(pScrn->depth, TrueColorMask, pScrn->rgbBits,
+			      TrueColor)) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "miSetVisualTypes failed\n");
+		return FALSE;
+	}
+	if (!miSetPixmapDepths()) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "miSetPixmapDepths failed\n");
+		return FALSE;
+	}
+
+	if (!fbScreenInit(pScreen, priv->fbmem,
+			  pScrn->virtualX, pScrn->virtualY,
+			  pScrn->xDpi, pScrn->yDpi,
+			  priv->line_length / (pScrn->bitsPerPixel >> 3),
+			  pScrn->bitsPerPixel)) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "fbScreenInit failed\n");
+		return FALSE;
+	}
+
+	if (pScrn->bitsPerPixel > 8) {
+		visual = pScreen->visuals + pScreen->numVisuals;
+		while (--visual >= pScreen->visuals) {
+			if ((visual->class | DynamicClass) == DirectColor) {
+				visual->offsetRed = pScrn->offset.red;
+				visual->offsetGreen = pScrn->offset.green;
+				visual->offsetBlue = pScrn->offset.blue;
+				visual->redMask = pScrn->mask.red;
+				visual->greenMask = pScrn->mask.green;
+				visual->blueMask = pScrn->mask.blue;
+			}
+		}
+	}
+
+	if (!fbPictureInit(pScreen, NULL, 0))
+		xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+			   "fbPictureInit failed; Render extension disabled\n");
+
+	xf86SetBlackWhitePixels(pScreen);
+	xf86SetBackingStore(pScreen);
+
+	if (priv->use_exa)
+		bcm7429_init_exa(pScreen, pScrn, priv);
+
+	miDCInitialize(pScreen, xf86GetPointerScreenFuncs());
+
+	if (!miCreateDefColormap(pScreen)) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "miCreateDefColormap failed\n");
+		return FALSE;
+	}
+	if (!xf86HandleColormaps(pScreen, 256, 8, bcm7429_load_palette,
+				 NULL, CMAP_PALETTED_TRUECOLOR))
+		return FALSE;
+
+	pScreen->SaveScreen = bcm7429_save_screen;
+	priv->CloseScreen = pScreen->CloseScreen;
+	pScreen->CloseScreen = bcm7429_close_screen;
+
+	priv->BlockHandler = pScreen->BlockHandler;
+	pScreen->BlockHandler = bcm7429_block_handler;
+
+	return TRUE;
+}
+
+static Bool bcm7429_pre_init(ScrnInfoPtr pScrn, int flags)
+{
+	BCM7429Ptr priv;
+	DisplayModePtr m;
+	int default_depth, fbbpp;
+	rgb weight = { 8, 8, 8 };
+	Gamma gzeros = { 0.0, 0.0, 0.0 };
+	const char *fbdev;
+
+	if (flags & PROBE_DETECT)
+		return FALSE;
+	if (pScrn->numEntities != 1)
+		return FALSE;
+
+	if (!pScrn->driverPrivate)
+		pScrn->driverPrivate = calloc(1, sizeof(BCM7429Rec));
+	if (!pScrn->driverPrivate)
+		return FALSE;
+	priv = BCM7429PTR(pScrn);
+	priv->fb_fd = -1;
+	priv->pEnt = xf86GetEntityInfo(pScrn->entityList[0]);
+	pScrn->monitor = pScrn->confScreen->monitor;
+
+	fbdev = xf86FindOptionValue(priv->pEnt->device->options, "fbdev");
+	if (!fbdev || !fbdev[0])
+		fbdev = "/dev/fb0";
+	priv->fb_path = fbdev;
+
+	priv->fb_fd = open(fbdev, O_RDWR | O_CLOEXEC);
+	if (priv->fb_fd < 0) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+			   "open(%s) failed: %s\n", fbdev, strerror(errno));
+		return FALSE;
+	}
+
+	if (ioctl(priv->fb_fd, FBIOGET_FSCREENINFO, &priv->fix) < 0 ||
+	    ioctl(priv->fb_fd, FBIOGET_VSCREENINFO, &priv->var) < 0) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+			   "FBIOGET_*SCREENINFO on %s failed: %s\n",
+			   fbdev, strerror(errno));
+		return FALSE;
+	}
+
+	fbbpp = (int)priv->var.bits_per_pixel;
+	default_depth = (int)(priv->var.red.length + priv->var.green.length +
+			      priv->var.blue.length);
+	if (default_depth <= 0 || default_depth > 24)
+		default_depth = 24;
+
+	if (!xf86SetDepthBpp(pScrn, default_depth, default_depth, fbbpp,
+			     Support24bppFb | Support32bppFb))
+		return FALSE;
+	xf86PrintDepthBpp(pScrn);
+
+	weight.red = priv->var.red.length ? priv->var.red.length : 8;
+	weight.green = priv->var.green.length ? priv->var.green.length : 8;
+	weight.blue = priv->var.blue.length ? priv->var.blue.length : 8;
+	if (!xf86SetWeight(pScrn, weight, (rgb){ 0, 0, 0 }))
+		return FALSE;
+
+	pScrn->offset.red = priv->var.red.offset;
+	pScrn->offset.green = priv->var.green.offset;
+	pScrn->offset.blue = priv->var.blue.offset;
+	pScrn->mask.red = ((1U << weight.red) - 1U) << priv->var.red.offset;
+	pScrn->mask.green = ((1U << weight.green) - 1U) << priv->var.green.offset;
+	pScrn->mask.blue = ((1U << weight.blue) - 1U) << priv->var.blue.offset;
+
+	if (!xf86SetDefaultVisual(pScrn, -1))
+		return FALSE;
+	if (!xf86SetGamma(pScrn, gzeros))
+		return FALSE;
+
+	pScrn->progClock = TRUE;
+	pScrn->chipset = BCM7429_DRV_NAME;
+	pScrn->videoRam = (int)(priv->fix.smem_len / 1024U);
+
+	xf86CollectOptions(pScrn, NULL);
+	priv->options = malloc(sizeof(bcm7429_options));
+	if (!priv->options)
+		return FALSE;
+	memcpy(priv->options, bcm7429_options, sizeof(bcm7429_options));
+	xf86ProcessOptions(pScrn->scrnIndex, priv->pEnt->device->options,
+			   priv->options);
+
+	priv->use_exa = xf86ReturnOptValBool(priv->options, OPTION_ACCEL, TRUE);
+	priv->use_composite = xf86ReturnOptValBool(priv->options,
+						   OPTION_COMPOSITE, TRUE);
+
+	priv->line_length = (int)priv->fix.line_length;
+	if (!priv->line_length)
+		priv->line_length = (int)(priv->var.xres * (priv->var.bits_per_pixel >> 3));
+
+	priv->vram_size = priv->fix.smem_len;
+	memset(&priv->caps, 0, sizeof(priv->caps));
+	if (ioctl(priv->fb_fd, BCM7429_FB_GET_CAPS, &priv->caps) == 0 &&
+	    (priv->caps.caps & BCM7429_FB_CAP_M2MC)) {
+		priv->vram_size = priv->caps.vram_size;
+		priv->batch_max = priv->caps.max_batch_ops;
+		if (!priv->batch_max || priv->batch_max > BCM7429_BATCH_CAP)
+			priv->batch_max = BCM7429_BATCH_CAP;
+	} else {
+		xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+			   "BCM7429 M2MC capability not available on %s; running unaccelerated fb\n",
+			   fbdev);
+		priv->use_exa = FALSE;
+	}
+
+	/* Build active HDMI mode directly from /dev/fb0 var_screeninfo */
+	m = &priv->builtin_mode;
+	memset(m, 0, sizeof(*m));
+	m->name = "current";
+	m->status = MODE_OK;
+	m->type = M_T_BUILTIN | M_T_PREFERRED;
+	m->HDisplay = (int)priv->var.xres;
+	m->HSyncStart = m->HDisplay + (int)priv->var.right_margin;
+	m->HSyncEnd = m->HSyncStart + (int)priv->var.hsync_len;
+	m->HTotal = m->HSyncEnd + (int)priv->var.left_margin;
+	if (m->HTotal <= m->HDisplay)
+		m->HTotal = m->HDisplay + 280;
+	m->VDisplay = (int)priv->var.yres;
+	m->VSyncStart = m->VDisplay + (int)priv->var.lower_margin;
+	m->VSyncEnd = m->VSyncStart + (int)priv->var.vsync_len;
+	m->VTotal = m->VSyncEnd + (int)priv->var.upper_margin;
+	if (m->VTotal <= m->VDisplay)
+		m->VTotal = m->VDisplay + 45;
+	m->Clock = priv->var.pixclock ? (int)(1000000000ULL / priv->var.pixclock) : 148500;
+	m->VRefresh = 60.0f;
+	m->prev = m;
+	m->next = m;
+
+	pScrn->modes = m;
+	pScrn->currentMode = m;
+	pScrn->virtualX = (int)priv->var.xres;
+	pScrn->virtualY = (int)priv->var.yres;
+	pScrn->displayWidth = priv->line_length / (pScrn->bitsPerPixel >> 3);
+
+	xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+		   "BCM7429 fbdev %s (%s): %ux%u @ %ubpp, VRAM=%u KiB\n",
+		   fbdev, priv->fix.id, priv->var.xres, priv->var.yres,
+		   priv->var.bits_per_pixel, priv->vram_size / 1024U);
+	xf86PrintModes(pScrn);
+	xf86SetDpi(pScrn, 0, 0);
+
+	return TRUE;
+}
+
+static void bcm7429_free_screen(ScrnInfoPtr pScrn)
+{
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+
+	if (priv) {
+		if (priv->fb_fd >= 0) {
+			close(priv->fb_fd);
+			priv->fb_fd = -1;
+		}
+		free(priv->options);
+		free(priv);
+		pScrn->driverPrivate = NULL;
+	}
+}
+
+static void bcm7429_identify(int flags)
+{
+	(void)flags;
+	xf86Msg(X_INFO, "%s: Broadcom BCM7429 M2MC 2D EXA driver\n",
+		BCM7429_DRIVER_NAME);
+}
+
+static const OptionInfoRec *bcm7429_available_options(int chipid, int busid)
+{
+	(void)chipid;
+	(void)busid;
+	return bcm7429_options;
+}
+
+static Bool bcm7429_probe(DriverPtr drv, int flags)
+{
+	GDevPtr *dev_sections;
+	int num_dev_sections, i;
+	Bool found = FALSE;
+
+	if (flags & PROBE_DETECT)
+		return FALSE;
+
+	num_dev_sections = xf86MatchDevice(BCM7429_DRV_NAME, &dev_sections);
+	if (num_dev_sections <= 0)
+		return FALSE;
+
+	for (i = 0; i < num_dev_sections; i++) {
+		const char *dev = xf86FindOptionValue(dev_sections[i]->options,
+						      "fbdev");
+		int fd;
+
+		if (!dev || !dev[0])
+			dev = "/dev/fb0";
+		fd = open(dev, O_RDWR | O_CLOEXEC);
+		if (fd >= 0) {
+			int entity;
+			ScrnInfoPtr pScrn;
+
+			close(fd);
+			entity = xf86ClaimFbSlot(drv, 0, dev_sections[i], TRUE);
+			pScrn = xf86ConfigFbEntity(NULL, 0, entity,
+						   NULL, NULL, NULL, NULL);
+			if (pScrn) {
+				found = TRUE;
+				pScrn->driverVersion = BCM7429_VERSION_CURRENT;
+				pScrn->driverName = BCM7429_DRV_NAME;
+				pScrn->name = BCM7429_DRIVER_NAME;
+				pScrn->Probe = bcm7429_probe;
+				pScrn->PreInit = bcm7429_pre_init;
+				pScrn->ScreenInit = bcm7429_screen_init;
+				pScrn->SwitchMode = bcm7429_switch_mode;
+				pScrn->AdjustFrame = bcm7429_adjust_frame;
+				pScrn->EnterVT = bcm7429_enter_vt;
+				pScrn->LeaveVT = bcm7429_leave_vt;
+				pScrn->ValidMode = bcm7429_valid_mode;
+				pScrn->FreeScreen = bcm7429_free_screen;
+			}
+		}
+	}
+
+	free(dev_sections);
+	return found;
+}
+
+_X_EXPORT DriverRec BCM7429 = {
+	.driverVersion    = BCM7429_VERSION_CURRENT,
+	.driverName       = BCM7429_DRV_NAME,
+	.Identify         = bcm7429_identify,
+	.Probe            = bcm7429_probe,
+	.AvailableOptions = bcm7429_available_options,
+};
+
+static pointer bcm7429_setup(pointer module, pointer opts, int *errmaj,
+			     int *errmin)
+{
+	static Bool setup_done = FALSE;
+
+	(void)opts;
+	(void)errmin;
+
+	if (!setup_done) {
+		setup_done = TRUE;
+		xf86AddDriver(&BCM7429, module, 0);
+		return (pointer)1;
+	}
+	if (errmaj)
+		*errmaj = LDR_ONCEONLY;
+	return NULL;
+}
+
+static XF86ModuleVersionInfo bcm7429_vers_rec = {
+	BCM7429_DRV_NAME,
+	MODULEVENDORSTRING,
+	MODINFOSTRING1,
+	MODINFOSTRING2,
+	XORG_VERSION_CURRENT,
+	BCM7429_VERSION_MAJOR,
+	BCM7429_VERSION_MINOR,
+	BCM7429_VERSION_PATCH,
+	ABI_CLASS_VIDEODRV,
+	ABI_VIDEODRV_VERSION,
+	MOD_CLASS_VIDEODRV,
+	{ 0, 0, 0, 0 }
+};
+
+_X_EXPORT XF86ModuleData bcm7429ModuleData = {
+	&bcm7429_vers_rec,
+	bcm7429_setup,
+	NULL
+};
