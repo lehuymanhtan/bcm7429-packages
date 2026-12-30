@@ -1,0 +1,7 @@
+config BR2_PACKAGE_LXAPPEARANCE
+	bool "lxappearance"
+	depends on BR2_PACKAGE_LIBGTK3_X11
+	help
+	  Lightweight GTK3 theme, icon, cursor, and font switcher for LXDE.
+
+	  https://github.com/lxde/lxappearance

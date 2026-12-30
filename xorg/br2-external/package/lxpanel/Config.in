@@ -1,0 +1,14 @@
+config BR2_PACKAGE_LXPANEL
+	bool "lxpanel"
+	depends on BR2_PACKAGE_LIBGTK3_X11
+	select BR2_PACKAGE_LIBFM
+	select BR2_PACKAGE_MENU_CACHE
+	select BR2_PACKAGE_LIBWNCK3
+	select BR2_PACKAGE_KEYBINDER3
+	select BR2_PACKAGE_LXMENU_DATA
+	select BR2_PACKAGE_LIBXML2
+	help
+	  Lightweight GTK3 desktop panel for LXDE (Start menu, taskbar,
+	  launchbar, pager, tray, ALSA volume, CPU monitor, clock).
+
+	  https://github.com/lxde/lxpanel

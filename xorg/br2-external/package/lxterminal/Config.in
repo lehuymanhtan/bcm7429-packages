@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LXTERMINAL
+	bool "lxterminal"
+	depends on BR2_PACKAGE_LIBGTK3_X11
+	depends on BR2_PACKAGE_VTE
+	help
+	  Lightweight GTK3/VTE tabbed terminal emulator for LXDE.
+
+	  https://github.com/lxde/lxterminal

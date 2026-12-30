@@ -1,0 +1,7 @@
+config BR2_PACKAGE_LXMENU_DATA
+	bool "lxmenu-data"
+	help
+	  Freedesktop.org desktop menu specification files for LXDE
+	  (/etc/xdg/menus/lxde-applications.menu and .directory categories).
+
+	  https://github.com/lxde/lxmenu-data

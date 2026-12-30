@@ -95,6 +95,10 @@ GUI_APPS = {
     "adwaita-icon-theme",
     "hicolor-icon-theme",
     "shared-mime-info",
+    "lxpanel",
+    "lxterminal",
+    "lxappearance",
+    "lxmenu-data",
 }
 
 MEDIA_PKGS = {
@@ -145,7 +149,9 @@ LIBS_EXACT = {
     "jbig2dec",
     "jpeg",
     "jpeg-turbo",
+    "keybinder3",
     "lcms2",
+    "libwnck3",
     "libxml2",
     "menu-cache",
     "mesa3d",
@@ -157,6 +163,7 @@ LIBS_EXACT = {
     "qt5svg",
     "qt5x11extras",
     "util-linux-libs",
+    "vte",
 }
 
 
@@ -375,7 +382,7 @@ def main() -> int:
     # Extra runtime (non-ELF) dependencies for X.Org / GTK3 / Qt5 / VLC usability
     EXTRA_RUNTIME_DEPS = {
         "xorg-server": ["xkbcomp", "xkeyboard-config"],
-        "xinit": ["xorg-server", "xauth"],
+        "xinit": ["xorg-server", "xauth", "mcookie"],
         "xf86-video-fbdev": ["xorg-server"],
         "xf86-input-evdev": ["xorg-server", "eudev"],
         "openbox": ["fonts-dejavu"],
@@ -385,8 +392,14 @@ def main() -> int:
         "alsamixergui": ["alsa-lib", "fonts-dejavu"],
         "libgtk3": ["hicolor-icon-theme", "shared-mime-info", "gdk-pixbuf", "fonts-dejavu"],
         "pcmanfm": ["adwaita-icon-theme", "hicolor-icon-theme", "shared-mime-info", "fonts-dejavu", "dbus"],
+        "lxpanel": ["lxmenu-data", "menu-cache", "adwaita-icon-theme", "hicolor-icon-theme", "fonts-dejavu", "alsa-lib"],
+        "lxterminal": ["fonts-dejavu", "adwaita-icon-theme", "hicolor-icon-theme"],
+        "lxappearance": ["adwaita-icon-theme", "hicolor-icon-theme", "fonts-dejavu", "dbus"],
         "qt5base": ["fonts-dejavu", "xkeyboard-config"],
         "vlc": ["fonts-dejavu", "alsa-lib", "qt5base", "qt5svg", "dbus"],
+    }
+    PKG_REL_OVERRIDES = {
+        "xinit": "2",
     }
     STANDALONE_EXTRA_PKGS = {"ncurses", "alsa-lib", "bzip2", "sqlite3"}
 
@@ -448,7 +461,8 @@ def main() -> int:
             ctrl_dir.mkdir()
             group = classify_group(opkg_name, info["br_name"])
             section = {"media": "media", "libs": "libs", "system": "system"}.get(group, "x11")
-            full_ver = f"{info['version']}-1"
+            pkg_rel = PKG_REL_OVERRIDES.get(opkg_name, "1")
+            full_ver = f"{info['version']}-{pkg_rel}"
             (ctrl_dir / "control").write_text(
                 f"Package: {opkg_name}\n"
                 f"Version: {full_ver}\n"
@@ -489,6 +503,7 @@ def main() -> int:
             "eudev",
             "xinit",
             "xauth",
+            "mcookie",
             "xrandr",
             "xrdb",
             "xsetroot",
@@ -504,7 +519,7 @@ def main() -> int:
         ctrl_dir.mkdir(parents=True)
         (ctrl_dir / "control").write_text(
             f"Package: xorg\n"
-            f"Version: 1.0-1\n"
+            f"Version: 1.0-2\n"
             f"Architecture: all\n"
             f"Section: x11\n"
             f"Priority: optional\n"
@@ -515,7 +530,7 @@ def main() -> int:
         )
         xorg_meta_dir = args.feed_dir / "gui/xorg/xorg"
         xorg_meta_dir.mkdir(parents=True, exist_ok=True)
-        same_ver = xorg_meta_dir / "xorg_1.0-1_all.ipk"
+        same_ver = xorg_meta_dir / "xorg_1.0-2_all.ipk"
         if same_ver.exists():
             same_ver.unlink()
         subprocess.run(
@@ -523,12 +538,16 @@ def main() -> int:
             check=True,
         )
 
-    # 5. Pack `bcm7429-desktop` full X11 desktop bundle (Fluxbox + PCManFM + apps, no web browser)
+    # 5. Pack `bcm7429-desktop` full LXDE / Raspberry-Pi-OS-style X11 desktop bundle
     desktop_deps = ["xorg"] + [
         p for p in (
-            "fluxbox",
             "openbox",
+            "lxpanel",
+            "lxmenu-data",
+            "lxterminal",
+            "lxappearance",
             "pcmanfm",
+            "fluxbox",
             "xterm",
             "feh",
             "mupdf",
@@ -544,24 +563,283 @@ def main() -> int:
     ] + ["alsa-utils"]
     with tempfile.TemporaryDirectory(prefix="ipk-bcm7429-desktop-") as tmp:
         pkgdir = Path(tmp) / "pkg"
+        oobe_dir = pkgdir / "etc/X11/bcm7429-desktop"
+        oobe_dir.mkdir(parents=True)
         (pkgdir / "etc/X11/fluxbox").mkdir(parents=True)
         (pkgdir / "etc/init.d").mkdir(parents=True)
         (pkgdir / "usr/bin").mkdir(parents=True)
+        (pkgdir / "usr/share/applications").mkdir(parents=True)
+
+        # OOBE GTK3 / cursor / LXPanel / LXTerminal / PCManFM / LibFM default templates
+        (oobe_dir / "gtk3-settings.ini").write_text(
+            "[Settings]\n"
+            "gtk-theme-name=Adwaita\n"
+            "gtk-application-prefer-dark-theme=1\n"
+            "gtk-icon-theme-name=Adwaita\n"
+            "gtk-cursor-theme-name=Adwaita\n"
+            "gtk-cursor-theme-size=24\n"
+            "gtk-font-name=DejaVu Sans 10\n",
+            encoding="utf-8",
+        )
+        (oobe_dir / "cursor-index.theme").write_text(
+            "[Icon Theme]\n"
+            "Inherits=Adwaita\n",
+            encoding="utf-8",
+        )
+        (oobe_dir / "lxpanel-config").write_text(
+            "[Command]\n"
+            "FileManager=pcmanfm %s\n"
+            "Terminal=lxterminal\n"
+            "Logout=openbox --exit\n",
+            encoding="utf-8",
+        )
+        (oobe_dir / "lxpanel-panel").write_text(
+            "# BCM7429 Desktop OOBE LXPanel profile\n"
+            "Global {\n"
+            "    edge=bottom\n"
+            "    align=left\n"
+            "    margin=0\n"
+            "    widthtype=percent\n"
+            "    width=100\n"
+            "    height=30\n"
+            "    iconsize=22\n"
+            "    transparent=0\n"
+            "    background=0\n"
+            "    setdocktype=1\n"
+            "    setpartialstrut=1\n"
+            "    usefontcolor=0\n"
+            "    usefontsize=1\n"
+            "    fontsize=10\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=menu\n"
+            "    Config {\n"
+            "        name=Start\n"
+            "        image=start-here\n"
+            "        system {\n"
+            "        }\n"
+            "        separator {\n"
+            "        }\n"
+            "        item {\n"
+            "            command=run\n"
+            "        }\n"
+            "        separator {\n"
+            "        }\n"
+            "        item {\n"
+            "            name=Reboot\n"
+            "            image=system-reboot\n"
+            "            action=reboot\n"
+            "        }\n"
+            "        item {\n"
+            "            name=Power Off\n"
+            "            image=system-shutdown\n"
+            "            action=poweroff\n"
+            "        }\n"
+            "        item {\n"
+            "            name=Exit X11\n"
+            "            image=application-exit\n"
+            "            command=logout\n"
+            "        }\n"
+            "    }\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=launchbar\n"
+            "    Config {\n"
+            "        Button {\n"
+            "            id=lxterminal.desktop\n"
+            "        }\n"
+            "        Button {\n"
+            "            id=pcmanfm.desktop\n"
+            "        }\n"
+            "        Button {\n"
+            "            id=vlc.desktop\n"
+            "        }\n"
+            "        Button {\n"
+            "            id=lxappearance.desktop\n"
+            "        }\n"
+            "    }\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=space\n"
+            "    Config {\n"
+            "        Size=4\n"
+            "    }\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=wincmd\n"
+            "    Config {\n"
+            "        Button1=iconify\n"
+            "        Button2=shade\n"
+            "    }\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=space\n"
+            "    Config {\n"
+            "        Size=4\n"
+            "    }\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=pager\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=space\n"
+            "    Config {\n"
+            "        Size=4\n"
+            "    }\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=taskbar\n"
+            "    expand=1\n"
+            "    Config {\n"
+            "        tooltips=1\n"
+            "        IconsOnly=0\n"
+            "        AcceptSkipPager=1\n"
+            "        ShowIconified=1\n"
+            "        ShowMapped=1\n"
+            "        ShowAllDesks=0\n"
+            "        ShowSquareBrackets=1\n"
+            "        UseMouseWheel=1\n"
+            "        UseUrgencyHint=1\n"
+            "        FlatButton=0\n"
+            "        MaxTaskWidth=180\n"
+            "        spacing=2\n"
+            "    }\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=cpu\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=volume\n"
+            "    Config {\n"
+            "        VolumeMuteKey=XF86AudioMute\n"
+            "        VolumeDownKey=XF86AudioLowerVolume\n"
+            "        VolumeUpKey=XF86AudioRaiseVolume\n"
+            "    }\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=tray\n"
+            "}\n\n"
+            "Plugin {\n"
+            "    type=dclock\n"
+            "    Config {\n"
+            "        ClockFmt=%H:%M\n"
+            "        TooltipFmt=%A, %Y-%m-%d\n"
+            "        BoldFont=1\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (oobe_dir / "lxterminal.conf").write_text(
+            "[general]\n"
+            "fontname=DejaVu Sans Mono 11\n"
+            "selchars=-A-Za-z0-9,./?%&#:_\n"
+            "scrollback=2000\n"
+            "bgcolor=#1e2430\n"
+            "fgcolor=#eceff4\n"
+            "bgalpha=65535\n"
+            "geometry_columns=90\n"
+            "geometry_rows=28\n"
+            "hidescrollbar=false\n"
+            "hidemenubar=false\n"
+            "cursorblinks=false\n"
+            "audiblebell=false\n",
+            encoding="utf-8",
+        )
+        (oobe_dir / "pcmanfm-desktop.conf").write_text(
+            "[*]\n"
+            "wallpaper_mode=color\n"
+            "wallpaper_common=1\n"
+            "desktop_bg=#1e2430\n"
+            "desktop_fg=#eceff4\n"
+            "desktop_shadow=#000000\n"
+            "desktop_font=DejaVu Sans 10\n"
+            "show_wm_menu=0\n"
+            "sort=mtime;ascending;\n"
+            "show_documents=0\n"
+            "show_trash=1\n"
+            "show_mounts=1\n",
+            encoding="utf-8",
+        )
+        (oobe_dir / "libfm.conf").write_text(
+            "[config]\n"
+            "terminal=lxterminal\n",
+            encoding="utf-8",
+        )
+
+        # Extra .desktop entries for bundled apps missing upstream desktop files
+        (pkgdir / "usr/share/applications/alsamixergui.desktop").write_text(
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Audio Mixer\n"
+            "Comment=ALSA sound mixer GUI\n"
+            "Exec=alsamixergui\n"
+            "Icon=audio-volume-high\n"
+            "Terminal=false\n"
+            "Categories=AudioVideo;Audio;Mixer;\n",
+            encoding="utf-8",
+        )
+        (pkgdir / "usr/share/applications/mupdf.desktop").write_text(
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=MuPDF Viewer\n"
+            "Comment=Lightweight PDF and XPS document viewer\n"
+            "Exec=mupdf-x11 %f\n"
+            "Icon=accessories-document-viewer\n"
+            "Terminal=false\n"
+            "MimeType=application/pdf;application/oxps;application/vnd.ms-xpsdocument;\n"
+            "Categories=Office;Viewer;\n",
+            encoding="utf-8",
+        )
 
         xinitrc = pkgdir / "etc/X11/bcm7429-xinitrc"
         xinitrc.write_text(
             "#!/bin/sh\n"
-            "# Default BCM7429 X11 Desktop session (Fluxbox + PCManFM desktop + D-Bus)\n"
+            "# Default BCM7429 X11 Desktop session (Openbox + LXPanel + PCManFM + D-Bus)\n"
+            "# Set BCM7429_WM=fluxbox to launch the optional Fluxbox session instead.\n"
+            "export XDG_MENU_PREFIX=\"lxde-\"\n"
             "xsetroot -solid '#1e2430' 2>/dev/null || true\n"
-            "mkdir -p \"$HOME/.fluxbox\"\n"
-            "if [ ! -f \"$HOME/.fluxbox/menu\" ] && [ -f /etc/X11/fluxbox/bcm7429-menu ]; then\n"
-            "    cp /etc/X11/fluxbox/bcm7429-menu \"$HOME/.fluxbox/menu\"\n"
+            "[ -f \"$HOME/.Xresources\" ] && xrdb -merge \"$HOME/.Xresources\"\n"
+            "\n"
+            "# Seed clean OOBE defaults on first launch (never overwrites existing user files)\n"
+            "OOBE=\"/etc/X11/bcm7429-desktop\"\n"
+            "seed_file() {\n"
+            "    [ -f \"$2\" ] || [ ! -f \"$1\" ] && return 0\n"
+            "    mkdir -p \"$(dirname \"$2\")\"\n"
+            "    cp \"$1\" \"$2\"\n"
+            "}\n"
+            "seed_file \"$OOBE/gtk3-settings.ini\" \"$HOME/.config/gtk-3.0/settings.ini\"\n"
+            "seed_file \"$OOBE/cursor-index.theme\" \"$HOME/.icons/default/index.theme\"\n"
+            "seed_file \"$OOBE/lxpanel-config\" \"$HOME/.config/lxpanel/bcm7429/config\"\n"
+            "seed_file \"$OOBE/lxpanel-panel\" \"$HOME/.config/lxpanel/bcm7429/panels/panel\"\n"
+            "seed_file \"$OOBE/lxterminal.conf\" \"$HOME/.config/lxterminal/lxterminal.conf\"\n"
+            "seed_file \"$OOBE/pcmanfm-desktop.conf\" \"$HOME/.config/pcmanfm/default/desktop-items-0.conf\"\n"
+            "seed_file \"$OOBE/libfm.conf\" \"$HOME/.config/libfm/libfm.conf\"\n"
+            "\n"
+            "# Generate Openbox OOBE rc.xml from system template on first run\n"
+            "if [ ! -f \"$HOME/.config/openbox/rc.xml\" ] && [ -f /etc/xdg/openbox/rc.xml ]; then\n"
+            "    mkdir -p \"$HOME/.config/openbox\"\n"
+            "    sed \\\n"
+            "        -e 's|<name>Clearlooks</name>|<name>Onyx</name>|' \\\n"
+            "        -e 's|<animateIconify>yes</animateIconify>|<animateIconify>no</animateIconify>|' \\\n"
+            "        -e 's|<name>sans</name>|<name>DejaVu Sans</name>|g' \\\n"
+            "        -e 's|<size>8</size>|<size>10</size>|g' \\\n"
+            "        -e 's|<size>9</size>|<size>10</size>|g' \\\n"
+            "        -e 's|<number>4</number>|<number>2</number>|' \\\n"
+            "        -e 's|<keyboard>|<keyboard>\\n  <keybind key=\"Super_L\"><action name=\"Execute\"><command>lxpanelctl menu</command></action></keybind>\\n  <keybind key=\"C-A-t\"><action name=\"Execute\"><command>lxterminal</command></action></keybind>\\n  <keybind key=\"A-F2\"><action name=\"Execute\"><command>lxpanelctl run</command></action></keybind>\\n  <keybind key=\"W-e\"><action name=\"Execute\"><command>pcmanfm</command></action></keybind>|' \\\n"
+            "        /etc/xdg/openbox/rc.xml > \"$HOME/.config/openbox/rc.xml\"\n"
             "fi\n"
+            "\n"
+            "if [ \"${BCM7429_WM:-openbox}\" = \"fluxbox\" ]; then\n"
+            "    seed_file /etc/X11/fluxbox/bcm7429-menu \"$HOME/.fluxbox/menu\"\n"
+            "    SESSION_CMD='pcmanfm --desktop & exec startfluxbox'\n"
+            "else\n"
+            "    SESSION_CMD='pcmanfm --desktop & lxpanel --profile bcm7429 & exec openbox'\n"
+            "fi\n"
+            "\n"
             "if command -v dbus-run-session >/dev/null 2>&1; then\n"
-            "    exec dbus-run-session -- sh -c 'pcmanfm --desktop & exec startfluxbox'\n"
+            "    exec dbus-run-session -- sh -c \"$SESSION_CMD\"\n"
             "fi\n"
-            "pcmanfm --desktop &\n"
-            "exec startfluxbox\n",
+            "exec sh -c \"$SESSION_CMD\"\n",
             encoding="utf-8",
         )
         xinitrc.chmod(0o755)
@@ -569,14 +847,15 @@ def main() -> int:
         fb_menu = pkgdir / "etc/X11/fluxbox/bcm7429-menu"
         fb_menu.write_text(
             "[begin] (BCM7429 Desktop)\n"
-            "  [exec] (Terminal) {xterm -fa 'DejaVu Sans Mono' -fs 11}\n"
+            "  [exec] (Terminal) {lxterminal}\n"
             "  [exec] (File Manager) {pcmanfm}\n"
             "  [exec] (VLC Media Player) {vlc -V xcb_x11}\n"
             "  [exec] (Audio Mixer) {alsamixergui}\n"
+            "  [exec] (Appearance) {lxappearance}\n"
             "  [exec] (Image Viewer) {feh}\n"
             "  [exec] (PDF Viewer) {mupdf-x11}\n"
             "  [separator]\n"
-            "  [exec] (Top / System) {xterm -fa 'DejaVu Sans Mono' -fs 11 -e top}\n"
+            "  [exec] (Top / System) {lxterminal -e top}\n"
             "  [submenu] (Window Manager)\n"
             "    [workspaces] (Workspaces)\n"
             "    [reconfig] (Reload Config)\n"
@@ -593,7 +872,14 @@ def main() -> int:
         launcher = pkgdir / "usr/bin/bcm7429-desktop"
         launcher.write_text(
             "#!/bin/sh\n"
-            "exec startx /etc/X11/bcm7429-xinitrc \"$@\"\n",
+            "XRC=\"$HOME/.xinitrc\"\n"
+            "[ -x \"$XRC\" ] || XRC=\"/etc/X11/bcm7429-xinitrc\"\n"
+            "XSRV=\"$HOME/.xserverrc\"\n"
+            "[ -x \"$XSRV\" ] || XSRV=\"/root/.xserverrc\"\n"
+            "if [ -x \"$XSRV\" ]; then\n"
+            "    exec startx \"$XRC\" -- \"$XSRV\" :0 vt02 \"$@\"\n"
+            "fi\n"
+            "exec startx \"$XRC\" -- :0 vt02 \"$@\"\n",
             encoding="utf-8",
         )
         launcher.chmod(0o755)
@@ -611,7 +897,7 @@ def main() -> int:
             "    ;;\n"
             "  stop)\n"
             "    echo \"Stopping BCM7429 X11 Desktop...\"\n"
-            "    killall Xorg startfluxbox openbox 2>/dev/null || true\n"
+            "    killall lxpanel pcmanfm openbox startfluxbox fluxbox Xorg 2>/dev/null || true\n"
             "    ;;\n"
             "  restart)\n"
             "    \"$0\" stop\n"
@@ -631,13 +917,13 @@ def main() -> int:
         ctrl_dir.mkdir(parents=True)
         (ctrl_dir / "control").write_text(
             f"Package: bcm7429-desktop\n"
-            f"Version: 1.0-1\n"
+            f"Version: 1.1-1\n"
             f"Architecture: all\n"
             f"Section: x11\n"
             f"Priority: optional\n"
             f"Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>\n"
             f"Depends: {', '.join(desktop_deps)}\n"
-            f"Description: Full lightweight X11 desktop bundle for BCM7429 (Fluxbox + PCManFM + VLC + Feh + MuPDF + AlsaMixerGUI)\n",
+            f"Description: Full LXDE-style X11 desktop bundle for BCM7429 (Openbox + LXPanel + PCManFM + LXTerminal + LXAppearance + VLC)\n",
             encoding="utf-8",
         )
         (ctrl_dir / "conffiles").write_text(
@@ -658,7 +944,7 @@ def main() -> int:
 
         desktop_meta_dir = args.feed_dir / "gui/bcm7429-desktop"
         desktop_meta_dir.mkdir(parents=True, exist_ok=True)
-        same_ver = desktop_meta_dir / "bcm7429-desktop_1.0-1_all.ipk"
+        same_ver = desktop_meta_dir / "bcm7429-desktop_1.1-1_all.ipk"
         if same_ver.exists():
             same_ver.unlink()
         subprocess.run(

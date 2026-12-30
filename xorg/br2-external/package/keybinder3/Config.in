@@ -1,0 +1,8 @@
+config BR2_PACKAGE_KEYBINDER3
+	bool "keybinder3"
+	depends on BR2_PACKAGE_LIBGTK3_X11
+	help
+	  A library for registering global X11 keyboard shortcuts in GTK3
+	  applications (required by lxpanel).
+
+	  https://github.com/kupferlauncher/keybinder

@@ -52,7 +52,7 @@ jobs:
           path: |
             build/buildroot-${{ env.BR_VERSION }}.tar.xz
             build/dl
-          key: br-xorg-${{ env.BR_VERSION }}-${{ hashFiles('xorg/xorg_defconfig') }}
+          key: br-xorg-${{ env.BR_VERSION }}-${{ hashFiles('xorg/xorg_defconfig', 'xorg/br2-external/**/*.mk') }}
           restore-keys: |
             br-xorg-${{ env.BR_VERSION }}-
 
@@ -87,8 +87,8 @@ jobs:
             grep -n "${var}" "$mk"
           done
           cp xorg/xorg_defconfig build/br-out/.config
-          make -C "build/buildroot-${BR_VERSION}" O="$PWD/build/br-out" olddefconfig
-          make -C "build/buildroot-${BR_VERSION}" O="$PWD/build/br-out"
+          make -C "build/buildroot-${BR_VERSION}" BR2_EXTERNAL="$PWD/xorg/br2-external" O="$PWD/build/br-out" olddefconfig
+          make -C "build/buildroot-${BR_VERSION}" BR2_EXTERNAL="$PWD/xorg/br2-external" O="$PWD/build/br-out"
 
       - name: Restore existing gh-pages feed (if present)
         run: |

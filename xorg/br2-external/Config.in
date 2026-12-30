@@ -1,0 +1,8 @@
+menu "BCM7429 LXDE Desktop Packages"
+	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/keybinder3/Config.in"
+	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/libwnck3/Config.in"
+	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/lxmenu-data/Config.in"
+	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/lxpanel/Config.in"
+	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/lxterminal/Config.in"
+	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/lxappearance/Config.in"
+endmenu
