@@ -43,6 +43,9 @@ SKIP_BR_EXACT = {
     "libffi",
     "expat",
     "libxml2",
+    "alsa-lib",
+    "bzip2",
+    "sqlite",
 }
 
 # Shared libraries provided by bcm7429-core / base OS / CLI packages
@@ -57,6 +60,7 @@ BASE_SONAME_TO_PKG = {
     "libresolv.so.2": "bcm7429-core",
     "libgcc_s.so.1": "bcm7429-core",
     "libstdc++.so.6": "bcm7429-core",
+    "libatomic.so.1": "bcm7429-core",
     "ld.so.1": "bcm7429-core",
     "libz.so.1": "zlib",
     "liblzma.so.5": "xz",
@@ -73,15 +77,28 @@ BASE_SONAME_TO_PKG = {
     "libffi.so.8": "libffi",
     "libexpat.so.1": "expat",
     "libxml2.so.16": "libxml2",
+    "libasound.so.2": "alsa-lib",
+    "libbz2.so.1.0": "bzip2",
+    "libbz2.so.1": "bzip2",
+    "libsqlite3.so.0": "sqlite3",
 }
 
 GUI_APPS = {
     "openbox",
     "xterm",
     "fonts-dejavu",
+    "pcmanfm",
+    "adwaita-icon-theme",
+    "hicolor-icon-theme",
+    "shared-mime-info",
+}
+
+MEDIA_PKGS = {
+    "vlc",
 }
 
 SYSTEM_PKGS = {
+    "dbus",
     "eudev",
     "kmod",
     "mcookie",
@@ -110,31 +127,42 @@ XORG_EXACT = {
 
 
 LIBS_EXACT = {
+    "at-spi2-core",
     "cairo",
     "expat",
     "fontconfig",
     "freetype",
+    "gdk-pixbuf",
     "harfbuzz",
+    "jpeg",
+    "jpeg-turbo",
     "libxml2",
+    "menu-cache",
+    "mesa3d",
     "mtdev",
     "pango",
     "pixman",
+    "qt5base",
+    "qt5svg",
+    "qt5x11extras",
     "util-linux-libs",
 }
 
 
 def classify_group(opkg_name: str, br_name: str) -> str:
-    """Route Buildroot split packages into simple feed groups (gui/xorg, gui, libs, system, other)."""
+    """Route Buildroot split packages into simple feed groups (gui/xorg, gui, media, libs, system, other)."""
     if opkg_name in GUI_APPS:
         return "gui"
+    if opkg_name in MEDIA_PKGS:
+        return "media"
     if opkg_name in SYSTEM_PKGS:
         return "system"
     if opkg_name in LIBS_EXACT:
         return "libs"
     if (
         opkg_name in XORG_EXACT
-        or opkg_name.startswith(("libx", "xf86-", "xorg-"))
-        or br_name.startswith(("xlib_", "xapp_", "xdriver_", "xserver_", "xfont_", "xdata_", "xutil_", "xproto_"))
+        or opkg_name.startswith(("libx", "xf86-", "xorg-", "xcb-"))
+        or br_name.startswith(("xlib_", "xapp_", "xdriver_", "xserver_", "xfont_", "xdata_", "xutil_", "xproto_", "xcb-"))
     ):
         return "gui/xorg"
     if opkg_name.startswith("lib"):
@@ -143,7 +171,7 @@ def classify_group(opkg_name: str, br_name: str) -> str:
 
 
 def normalize_pkg_name(br_name: str) -> str:
-    """Convert Buildroot x11r7 names to clean Arch/Debian-style opkg names."""
+    """Convert Buildroot x11r7/media names to clean Arch/Debian-style opkg names."""
     name = br_name
     for prefix in (
         "xlib_",
@@ -160,6 +188,9 @@ def normalize_pkg_name(br_name: str) -> str:
             break
     if name == "dejavu":
         return "fonts-dejavu"
+    if name == "ffmpeg":
+        # Side-by-side FFmpeg 6 runtime libs for VLC (avoids clashing with standalone ffmpeg 7.x)
+        return "libffmpeg6"
     return name.lower().replace("_", "-")
 
 
@@ -258,6 +289,10 @@ def main() -> int:
         version = re.sub(r"[^0-9A-Za-z.+~:-]", ".", version)
 
         files = parse_files_list(list_file, br_name)
+        # Keep only versioned lib*.so.* from Buildroot's FFmpeg 6 so libffmpeg6
+        # coexists cleanly alongside standalone ffmpeg 7.x with zero file overlap.
+        if br_name == "ffmpeg":
+            files = [f for f in files if re.match(r"^/usr/lib/lib[^/]+\.so\.\d+", f)]
         existing_files = [
             f for f in files
             if (target_dir / f.lstrip("/")).exists() or (target_dir / f.lstrip("/")).is_symlink()
@@ -274,6 +309,44 @@ def main() -> int:
             "conffiles": [],
         }
 
+    # Capture cache files created during Buildroot TARGET_FINALIZE_HOOKS
+    # (generated after per-package .files-list.txt manifests are written)
+    FINALIZE_FILES = {
+        "libglib2": ["/usr/share/glib-2.0/schemas/gschemas.compiled"],
+        "gdk-pixbuf": ["/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"],
+        "adwaita-icon-theme": ["/usr/share/icons/Adwaita/icon-theme.cache"],
+        "hicolor-icon-theme": ["/usr/share/icons/hicolor/icon-theme.cache"],
+    }
+    for pkg_name, extra_paths in FINALIZE_FILES.items():
+        if pkg_name not in packages:
+            continue
+        for rel in extra_paths:
+            if (target_dir / rel.lstrip("/")).exists() and rel not in packages[pkg_name]["files"]:
+                packages[pkg_name]["files"].append(rel)
+
+    # Deduplicate overlapping files between Buildroot packages (e.g. libfm-extra vs libfm
+    # both install /usr/lib/libfm-extra.so.4* from the same upstream tarball).
+    # Prefer the more specific / standalone library package (e.g. libfm-extra before libfm).
+    seen_files: dict[str, str] = {}
+    dedup_order = sorted(
+        packages.keys(),
+        key=lambda k: (0 if k == "libfm-extra" else 1, k),
+    )
+    for opkg_name in dedup_order:
+        kept: list[str] = []
+        for rel in packages[opkg_name]["files"]:
+            p = target_dir / rel.lstrip("/")
+            if p.is_dir() and not p.is_symlink():
+                kept.append(rel)
+                continue
+            prev_owner = seen_files.get(rel)
+            if prev_owner is not None:
+                print(f">>> Deduplicating {rel}: keeping in {prev_owner}, skipping in {opkg_name}")
+                continue
+            seen_files[rel] = opkg_name
+            kept.append(rel)
+        packages[opkg_name]["files"] = kept
+
     # 2. Build SONAME -> opkg package ownership map & collect DT_NEEDED
     soname_map = dict(BASE_SONAME_TO_PKG)
     for opkg_name, info in packages.items():
@@ -288,7 +361,7 @@ def main() -> int:
                     soname_map[soname] = opkg_name
                 info["needed"].update(needed)
 
-    # Extra runtime (non-ELF) dependencies for X.Org usability
+    # Extra runtime (non-ELF) dependencies for X.Org / GTK3 / Qt5 / VLC usability
     EXTRA_RUNTIME_DEPS = {
         "xorg-server": ["xkbcomp", "xkeyboard-config"],
         "xinit": ["xorg-server", "xauth"],
@@ -296,6 +369,29 @@ def main() -> int:
         "xf86-input-evdev": ["xorg-server", "eudev"],
         "openbox": ["fonts-dejavu"],
         "xterm": ["fonts-dejavu", "ncurses"],
+        "libgtk3": ["hicolor-icon-theme", "shared-mime-info", "gdk-pixbuf", "fonts-dejavu"],
+        "pcmanfm": ["adwaita-icon-theme", "hicolor-icon-theme", "shared-mime-info", "fonts-dejavu", "dbus"],
+        "qt5base": ["fonts-dejavu", "xkeyboard-config"],
+        "vlc": ["fonts-dejavu", "alsa-lib", "qt5base", "qt5svg", "dbus"],
+    }
+    STANDALONE_EXTRA_PKGS = {"ncurses", "alsa-lib", "bzip2", "sqlite3"}
+
+    POSTINST_SCRIPTS = {
+        "dbus": (
+            "#!/bin/sh\n"
+            "set -e\n"
+            "grep -q '^dbus:' /etc/group || echo 'dbus:x:81:' >> /etc/group\n"
+            "grep -q '^dbus:' /etc/passwd || echo 'dbus:x:81:81:DBus messagebus user:/run/dbus:/bin/false' >> /etc/passwd\n"
+            "mkdir -p /run/dbus /tmp/dbus\n"
+            "chown 81:81 /run/dbus /tmp/dbus 2>/dev/null || true\n"
+            "[ -f /usr/libexec/dbus-daemon-launch-helper ] && "
+            "chown 0:81 /usr/libexec/dbus-daemon-launch-helper && "
+            "chmod 4750 /usr/libexec/dbus-daemon-launch-helper 2>/dev/null || true\n"
+        ),
+        "vlc": (
+            "#!/bin/sh\n"
+            "[ -x /usr/lib/vlc/vlc-cache-gen ] && /usr/lib/vlc/vlc-cache-gen /usr/lib/vlc/plugins 2>/dev/null || true\n"
+        ),
     }
 
     # 3. Pack each individual package as its own .ipk
@@ -307,7 +403,7 @@ def main() -> int:
             if owner and owner != opkg_name:
                 deps.add(owner)
         for extra in EXTRA_RUNTIME_DEPS.get(opkg_name, []):
-            if extra in packages or extra in ("ncurses",):
+            if extra in packages or extra in STANDALONE_EXTRA_PKGS:
                 deps.add(extra)
 
         with tempfile.TemporaryDirectory(prefix=f"ipk-{opkg_name}-") as tmp:
@@ -336,12 +432,14 @@ def main() -> int:
 
             ctrl_dir = pkgdir / "CONTROL"
             ctrl_dir.mkdir()
+            group = classify_group(opkg_name, info["br_name"])
+            section = {"media": "media", "libs": "libs", "system": "system"}.get(group, "x11")
             full_ver = f"{info['version']}-1"
             (ctrl_dir / "control").write_text(
                 f"Package: {opkg_name}\n"
                 f"Version: {full_ver}\n"
                 f"Architecture: {args.arch}\n"
-                f"Section: x11\n"
+                f"Section: {section}\n"
                 f"Priority: optional\n"
                 f"Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>\n"
                 f"Depends: {', '.join(sorted(deps))}\n"
@@ -352,8 +450,11 @@ def main() -> int:
                 (ctrl_dir / "conffiles").write_text(
                     "\n".join(info["conffiles"]) + "\n", encoding="utf-8"
                 )
+            if opkg_name in POSTINST_SCRIPTS:
+                postinst_path = ctrl_dir / "postinst"
+                postinst_path.write_text(POSTINST_SCRIPTS[opkg_name], encoding="utf-8")
+                postinst_path.chmod(0o755)
 
-            group = classify_group(opkg_name, info["br_name"])
             pkg_out_dir = args.feed_dir / group / opkg_name
             pkg_out_dir.mkdir(parents=True, exist_ok=True)
             same_ver = pkg_out_dir / f"{opkg_name}_{full_ver}_{args.arch}.ipk"

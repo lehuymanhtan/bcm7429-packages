@@ -56,7 +56,7 @@ jobs:
           restore-keys: |
             br-xorg-${{ env.BR_VERSION }}-
 
-      - name: Build modular X.Org + Openbox + Xterm via Buildroot
+      - name: Build modular X.Org + Openbox + PCManFM + VLC via Buildroot
         run: |
           mkdir -p build/dl build/br-out
           if [[ ! -f "build/buildroot-${BR_VERSION}.tar.xz" ]]; then
@@ -67,6 +67,9 @@ jobs:
           export BR2_DL_DIR="$PWD/build/dl"
           # Work around openbox 3.6.1 install-sh parallel mkdir race in etc/xdg/openbox
           sed -i '1i OPENBOX_MAKE = $(MAKE1)' "build/buildroot-${BR_VERSION}/package/openbox/openbox.mk"
+          # Ensure qt5x11extras is staged before VLC configures its Qt5 X11 GUI module
+          sed -i 's/VLC_DEPENDENCIES += qt5base qt5svg/VLC_DEPENDENCIES += qt5base qt5svg qt5x11extras/' \
+            "build/buildroot-${BR_VERSION}/package/vlc/vlc.mk"
           cp xorg/xorg_defconfig build/br-out/.config
           make -C "build/buildroot-${BR_VERSION}" O="$PWD/build/br-out" olddefconfig
           make -C "build/buildroot-${BR_VERSION}" O="$PWD/build/br-out"

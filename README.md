@@ -58,11 +58,11 @@ v1/mips32el/
   ├── Packages / Packages.gz
   ├── system/<pkg>/       # Shells, runtimes, editors & system utilities (bash, fish, python3+pip, 7zip, vim, htop, eudev, ...)
   ├── net/<pkg>/          # Web, proxy, firewall & networking (nginx, php, frp, iptables, nftables, nc, vnstat, dhcpcd, wpa-supplicant, ...)
-  ├── media/<pkg>/        # Audio & video (ffmpeg, alsa-lib, alsa-utils, ...)
-  ├── libs/<pkg>/         # Shared libraries (ncurses, pcre2, sqlite3, bzip2, libffi, expat, libxml2, libmnl, libnftnl, libnl, cairo, pango, ...)
+  ├── media/<pkg>/        # Audio & video (ffmpeg, vlc, alsa-lib, alsa-utils, ...)
+  ├── libs/<pkg>/         # Shared libraries (ncurses, pcre2, sqlite3, bzip2, libffi, expat, libxml2, cairo, pango, libgtk3, qt5base, libffmpeg6, ...)
   ├── gui/
   │   ├── xorg/<pkg>/     # Modular X.Org server, X11 libraries, drivers, fonts & tools
-  │   ├── openbox/        # Desktop apps & themes (openbox, xterm, fonts-dejavu, ...)
+  │   ├── openbox/        # Desktop apps & themes (openbox, pcmanfm, xterm, fonts-dejavu, adwaita-icon-theme, ...)
   │   └── ...
   └── other/<pkg>/        # Fallback group for uncategorized packages
 ```
