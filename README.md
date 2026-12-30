@@ -62,7 +62,8 @@ v1/mips32el/
   ├── libs/<pkg>/         # Shared libraries (ncurses, pcre2, sqlite3, bzip2, libffi, expat, libxml2, cairo, pango, libgtk3, qt5base, libffmpeg6, ...)
   ├── gui/
   │   ├── xorg/<pkg>/     # Modular X.Org server, X11 libraries, drivers, fonts & tools
-  │   ├── openbox/        # Desktop apps & themes (openbox, pcmanfm, xterm, fonts-dejavu, adwaita-icon-theme, ...)
+  │   ├── bcm7429-desktop/# Full lightweight X11 desktop bundle (fluxbox, pcmanfm, xterm, vlc, feh, mupdf, alsamixergui)
+  │   ├── fluxbox/        # Desktop apps & themes (fluxbox, openbox, pcmanfm, xterm, feh, mupdf, alsamixergui, fonts-dejavu, ...)
   │   └── ...
   └── other/<pkg>/        # Fallback group for uncategorized packages
 ```

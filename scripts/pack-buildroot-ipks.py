@@ -85,9 +85,13 @@ BASE_SONAME_TO_PKG = {
 
 GUI_APPS = {
     "openbox",
+    "fluxbox",
     "xterm",
     "fonts-dejavu",
     "pcmanfm",
+    "feh",
+    "mupdf",
+    "alsamixergui",
     "adwaita-icon-theme",
     "hicolor-icon-theme",
     "shared-mime-info",
@@ -119,6 +123,7 @@ XORG_EXACT = {
     "xrandr",
     "xrdb",
     "xsetroot",
+    "xmodmap",
     "encodings",
     "font-alias",
     "font-cursor-misc",
@@ -130,16 +135,22 @@ LIBS_EXACT = {
     "at-spi2-core",
     "cairo",
     "expat",
+    "fltk",
     "fontconfig",
     "freetype",
     "gdk-pixbuf",
+    "gumbo-parser",
     "harfbuzz",
+    "imlib2",
+    "jbig2dec",
     "jpeg",
     "jpeg-turbo",
+    "lcms2",
     "libxml2",
     "menu-cache",
     "mesa3d",
     "mtdev",
+    "openjpeg",
     "pango",
     "pixman",
     "qt5base",
@@ -368,7 +379,10 @@ def main() -> int:
         "xf86-video-fbdev": ["xorg-server"],
         "xf86-input-evdev": ["xorg-server", "eudev"],
         "openbox": ["fonts-dejavu"],
+        "fluxbox": ["fonts-dejavu", "xmodmap"],
         "xterm": ["fonts-dejavu", "ncurses"],
+        "mupdf": ["fonts-dejavu"],
+        "alsamixergui": ["alsa-lib", "fonts-dejavu"],
         "libgtk3": ["hicolor-icon-theme", "shared-mime-info", "gdk-pixbuf", "fonts-dejavu"],
         "pcmanfm": ["adwaita-icon-theme", "hicolor-icon-theme", "shared-mime-info", "fonts-dejavu", "dbus"],
         "qt5base": ["fonts-dejavu", "xkeyboard-config"],
@@ -509,7 +523,150 @@ def main() -> int:
             check=True,
         )
 
-    print(f">>> Packed {len(packed)} individual X11/desktop .ipk packages + xorg meta-package!")
+    # 5. Pack `bcm7429-desktop` full X11 desktop bundle (Fluxbox + PCManFM + apps, no web browser)
+    desktop_deps = ["xorg"] + [
+        p for p in (
+            "fluxbox",
+            "openbox",
+            "pcmanfm",
+            "xterm",
+            "feh",
+            "mupdf",
+            "alsamixergui",
+            "vlc",
+            "dbus",
+            "adwaita-icon-theme",
+            "hicolor-icon-theme",
+            "shared-mime-info",
+            "fonts-dejavu",
+        )
+        if p in packages
+    ] + ["alsa-utils"]
+    with tempfile.TemporaryDirectory(prefix="ipk-bcm7429-desktop-") as tmp:
+        pkgdir = Path(tmp) / "pkg"
+        (pkgdir / "etc/X11/fluxbox").mkdir(parents=True)
+        (pkgdir / "etc/init.d").mkdir(parents=True)
+        (pkgdir / "usr/bin").mkdir(parents=True)
+
+        xinitrc = pkgdir / "etc/X11/bcm7429-xinitrc"
+        xinitrc.write_text(
+            "#!/bin/sh\n"
+            "# Default BCM7429 X11 Desktop session (Fluxbox + PCManFM desktop + D-Bus)\n"
+            "xsetroot -solid '#1e2430' 2>/dev/null || true\n"
+            "mkdir -p \"$HOME/.fluxbox\"\n"
+            "if [ ! -f \"$HOME/.fluxbox/menu\" ] && [ -f /etc/X11/fluxbox/bcm7429-menu ]; then\n"
+            "    cp /etc/X11/fluxbox/bcm7429-menu \"$HOME/.fluxbox/menu\"\n"
+            "fi\n"
+            "if command -v dbus-run-session >/dev/null 2>&1; then\n"
+            "    exec dbus-run-session -- sh -c 'pcmanfm --desktop & exec startfluxbox'\n"
+            "fi\n"
+            "pcmanfm --desktop &\n"
+            "exec startfluxbox\n",
+            encoding="utf-8",
+        )
+        xinitrc.chmod(0o755)
+
+        fb_menu = pkgdir / "etc/X11/fluxbox/bcm7429-menu"
+        fb_menu.write_text(
+            "[begin] (BCM7429 Desktop)\n"
+            "  [exec] (Terminal) {xterm -fa 'DejaVu Sans Mono' -fs 11}\n"
+            "  [exec] (File Manager) {pcmanfm}\n"
+            "  [exec] (VLC Media Player) {vlc -V xcb_x11}\n"
+            "  [exec] (Audio Mixer) {alsamixergui}\n"
+            "  [exec] (Image Viewer) {feh}\n"
+            "  [exec] (PDF Viewer) {mupdf-x11}\n"
+            "  [separator]\n"
+            "  [exec] (Top / System) {xterm -fa 'DejaVu Sans Mono' -fs 11 -e top}\n"
+            "  [submenu] (Window Manager)\n"
+            "    [workspaces] (Workspaces)\n"
+            "    [reconfig] (Reload Config)\n"
+            "    [restart] (Restart Fluxbox)\n"
+            "    [exit] (Exit X11)\n"
+            "  [end]\n"
+            "  [separator]\n"
+            "  [exec] (Reboot Box) {reboot}\n"
+            "  [exec] (Power Off) {poweroff}\n"
+            "[end]\n",
+            encoding="utf-8",
+        )
+
+        launcher = pkgdir / "usr/bin/bcm7429-desktop"
+        launcher.write_text(
+            "#!/bin/sh\n"
+            "exec startx /etc/X11/bcm7429-xinitrc \"$@\"\n",
+            encoding="utf-8",
+        )
+        launcher.chmod(0o755)
+
+        init_script = pkgdir / "etc/init.d/S90desktop"
+        init_script.write_text(
+            "#!/bin/sh\n"
+            "# Optional X11 desktop auto-start: `touch /etc/bcm7429-desktop.autostart` to enable at boot\n"
+            "case \"$1\" in\n"
+            "  start)\n"
+            "    if [ \"$2\" = \"--force\" ] || [ -f /etc/bcm7429-desktop.autostart ]; then\n"
+            "      echo \"Starting BCM7429 X11 Desktop...\"\n"
+            "      HOME=/root /usr/bin/bcm7429-desktop >/var/log/xorg-desktop.log 2>&1 &\n"
+            "    fi\n"
+            "    ;;\n"
+            "  stop)\n"
+            "    echo \"Stopping BCM7429 X11 Desktop...\"\n"
+            "    killall Xorg startfluxbox openbox 2>/dev/null || true\n"
+            "    ;;\n"
+            "  restart)\n"
+            "    \"$0\" stop\n"
+            "    sleep 1\n"
+            "    \"$0\" start --force\n"
+            "    ;;\n"
+            "  *)\n"
+            "    echo \"Usage: $0 {start [--force]|stop|restart}\"\n"
+            "    exit 1\n"
+            "    ;;\n"
+            "esac\n",
+            encoding="utf-8",
+        )
+        init_script.chmod(0o755)
+
+        ctrl_dir = pkgdir / "CONTROL"
+        ctrl_dir.mkdir(parents=True)
+        (ctrl_dir / "control").write_text(
+            f"Package: bcm7429-desktop\n"
+            f"Version: 1.0-1\n"
+            f"Architecture: all\n"
+            f"Section: x11\n"
+            f"Priority: optional\n"
+            f"Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>\n"
+            f"Depends: {', '.join(desktop_deps)}\n"
+            f"Description: Full lightweight X11 desktop bundle for BCM7429 (Fluxbox + PCManFM + VLC + Feh + MuPDF + AlsaMixerGUI)\n",
+            encoding="utf-8",
+        )
+        (ctrl_dir / "conffiles").write_text(
+            "/etc/X11/bcm7429-xinitrc\n"
+            "/etc/X11/fluxbox/bcm7429-menu\n",
+            encoding="utf-8",
+        )
+        postinst = ctrl_dir / "postinst"
+        postinst.write_text(
+            "#!/bin/sh\n"
+            "if [ ! -f /root/.xinitrc ] && [ -f /etc/X11/bcm7429-xinitrc ]; then\n"
+            "    cp /etc/X11/bcm7429-xinitrc /root/.xinitrc\n"
+            "    chmod 0755 /root/.xinitrc\n"
+            "fi\n",
+            encoding="utf-8",
+        )
+        postinst.chmod(0o755)
+
+        desktop_meta_dir = args.feed_dir / "gui/bcm7429-desktop"
+        desktop_meta_dir.mkdir(parents=True, exist_ok=True)
+        same_ver = desktop_meta_dir / "bcm7429-desktop_1.0-1_all.ipk"
+        if same_ver.exists():
+            same_ver.unlink()
+        subprocess.run(
+            ["opkg-build", "-o", "0", "-g", "0", str(pkgdir), str(desktop_meta_dir)],
+            check=True,
+        )
+
+    print(f">>> Packed {len(packed)} individual X11/desktop .ipk packages + xorg & bcm7429-desktop meta-packages!")
     return 0
 
 

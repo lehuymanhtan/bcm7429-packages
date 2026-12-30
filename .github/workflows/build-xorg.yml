@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential cpio curl file flex gawk git gzip \
-            libncurses-dev patch perl python3 rsync sed tar unzip wget xz-utils zstd
+            libncurses-dev lzip patch perl python3 rsync sed tar unzip wget xz-utils zstd
           git clone --depth 1 https://git.yoctoproject.org/opkg-utils /tmp/opkg-utils
           sudo install -m 0755 \
             /tmp/opkg-utils/opkg-build \
@@ -56,7 +56,7 @@ jobs:
           restore-keys: |
             br-xorg-${{ env.BR_VERSION }}-
 
-      - name: Build modular X.Org + Openbox + PCManFM + VLC via Buildroot
+      - name: Build modular X.Org + Full Desktop (Fluxbox + PCManFM + VLC + apps) via Buildroot
         run: |
           mkdir -p build/dl build/br-out
           if [[ ! -f "build/buildroot-${BR_VERSION}.tar.xz" ]]; then
