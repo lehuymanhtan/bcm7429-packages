@@ -16,6 +16,8 @@
 #define BCM7429_PIXFMT_UYVY		3 /* [Cb,Y0,Cr,Y1] (ffmpeg uyvy422), 16 bpp */
 #define BCM7429_PIXFMT_RGB565		4 /* [R5,G6,B5] LE, 16 bpp (M2MC 2D) */
 #define BCM7429_PIXFMT_A8		5 /* 8-bit alpha mask, 8 bpp (M2MC 2D) */
+#define BCM7429_PIXFMT_NV12		6 /* 2-plane linear Y8 + interleaved [Cb,Cr] (M2MC) */
+#define BCM7429_PIXFMT_NV21		7 /* 2-plane linear Y8 + interleaved [Cr,Cb] (M2MC) */
 
 /* FourCC values accepted in fb_var_screeninfo.nonstd */
 #define BCM7429_FOURCC_YUYV		0x56595559U /* 'YUYV' */
@@ -152,6 +154,28 @@ struct bcm7429_fb_blit_batch {
 #define BCM7429_FB_CAP_CACHED_VRAM	(1U << 1)
 #define BCM7429_FB_CAP_COMPOSITE	(1U << 2)
 #define BCM7429_FB_CAP_SOLID_MASK_A8	(1U << 3)
+#define BCM7429_FB_CAP_YUV_BLIT		(1U << 4)
+
+struct bcm7429_fb_yuv_blit {
+	__u32 src_fmt;		/* BCM7429_PIXFMT_NV12 / NV21 / YUYV / UYVY */
+	__u32 csc;		/* BCM7429_CSC_AUTO / BT709 / BT601 */
+	__u32 y_offset;		/* VRAM byte offset of Y plane (or packed YUYV/UYVY) */
+	__u32 y_pitch;		/* Bytes per row of Y (or packed) plane */
+	__u32 uv_offset;	/* VRAM byte offset of UV plane (NV12/NV21 only) */
+	__u32 uv_pitch;		/* Bytes per row of UV plane (NV12/NV21 only) */
+	__u16 src_x;		/* Source crop rect X */
+	__u16 src_y;		/* Source crop rect Y */
+	__u16 src_w;		/* Source crop width (>= 2) */
+	__u16 src_h;		/* Source crop height (>= 2) */
+	__u32 dst_offset;	/* Destination VRAM byte offset */
+	__u32 dst_pitch;	/* Destination bytes per row */
+	__u32 dst_fmt;		/* BCM7429_PIXFMT_XRGB8888 or ARGB8888 */
+	__u16 dst_x;		/* Destination rect X */
+	__u16 dst_y;		/* Destination rect Y */
+	__u16 dst_w;		/* Destination rect width (>= 2) */
+	__u16 dst_h;		/* Destination rect height (>= 2) */
+	__u32 flags;		/* Reserved (0) */
+};
 
 struct bcm7429_fb_caps {
 	__u32 version;		/* UAPI version (1) */
@@ -173,5 +197,6 @@ struct bcm7429_fb_caps {
 #define BCM7429_FB_CACHE_SYNC		_IOW('B', 0x08, struct bcm7429_fb_cache_sync)
 #define BCM7429_FB_BLIT_BATCH		_IOW('B', 0x09, struct bcm7429_fb_blit_batch)
 #define BCM7429_FB_GET_CAPS		_IOR('B', 0x0a, struct bcm7429_fb_caps)
+#define BCM7429_FB_YUV_BLIT		_IOW('B', 0x0b, struct bcm7429_fb_yuv_blit)
 
 #endif /* _BCM7429_FB_UAPI_H */

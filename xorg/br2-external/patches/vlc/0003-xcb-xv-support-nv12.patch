@@ -1,0 +1,44 @@
+xcb/xvideo: add native 2-plane NV12/NV21 semi-planar YUV support
+
+X.Org's standard XVIMAGE_NV12 descriptor (include/fourcc.h) exposes 2-plane,
+12-bpp YUV 4:2:0 with vcomp_order "YUV" (NV21: "YVU"), matching the native
+NV12 output of V4L2 M2M hardware decoders such as BCM7429 AVD0.
+
+Parse 2-plane 12-bpp 4:2:0 formats in ParseFormat() so xcb_xv can select
+VLC_CODEC_NV12 at rank 0 (zero CPU chroma conversion) via existing
+vlc_fourcc_GetYUVFallback(), PoolAlloc(), and Display() plane handling,
+and guard the 3-plane swap_uv pointer swap in PoolAlloc() with
+num_planes >= 3.
+
+--- a/modules/video_output/xcb/xvideo.c
++++ b/modules/video_output/xcb/xvideo.c
+@@ -207,6 +207,20 @@
+                 break;
+             }
+             break;
++          case 2:
++            switch (f->bpp)
++            {
++              case 12:
++                if (f->vhorz_u_period == 2 && f->vvert_u_period == 2)
++                {
++                    if (!strcmp ((const char *)f->vcomp_order, "YUV"))
++                        return VLC_CODEC_NV12;
++                    if (!strcmp ((const char *)f->vcomp_order, "YVU"))
++                        return VLC_CODEC_NV21;
++                }
++                break;
++            }
++            break;
+           case 3:
+             switch (f->bpp)
+             {
+@@ -630,7 +644,7 @@
+         for (unsigned i = 1; i < num_planes; i++)
+             res.p[i].p_pixels = res.p[0].p_pixels + offsets[i];
+ 
+-        if (p_sys->swap_uv)
++        if (p_sys->swap_uv && num_planes >= 3)
+         {   /* YVU: swap U and V planes */
+             uint8_t *buf = res.p[2].p_pixels;
+             res.p[2].p_pixels = res.p[1].p_pixels;

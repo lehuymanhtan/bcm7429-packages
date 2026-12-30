@@ -15,6 +15,9 @@
  *       * Overlap-safe CopyArea / window moves / scrolling (all 4 directions)
  *       * XRender Composite: PictOpSrc, PictOpOver (premul & solid), PictOpAdd,
  *         and Solid + A8 mask antialiased glyph rendering
+ *   - Hardware XVideo (Xv) textured video acceleration via BCM7429_FB_YUV_BLIT:
+ *       * NV12, I420, YV12, YUY2, UYVY with M2MC polyphase scaling & BT.601/BT.709 CSC
+ *       * Dedicated 4.5 MB 128-byte aligned YUV staging buffer at top of VRAM
  *   - Exact L2 cache coherency via BCM7429_FB_CACHE_SYNC on UTS/DFS/Prepare/FinishAccess
  *   - Clean fallback to unaccelerated fb if running on a kernel without M2MC ioctls
  */
@@ -44,6 +47,10 @@
 #include <exa.h>
 #include <picturestr.h>
 #include <mipict.h>
+#include <xf86xv.h>
+#include <X11/extensions/Xv.h>
+#include <fourcc.h>
+#include <damage.h>
 #include <X11/Xfuncproto.h>
 
 #include "bcm7429_fb_uapi.h"
@@ -51,13 +58,40 @@
 #define BCM7429_DRV_NAME	"bcm7429"
 #define BCM7429_DRIVER_NAME	"BCM7429"
 #define BCM7429_VERSION_MAJOR	0
-#define BCM7429_VERSION_MINOR	1
+#define BCM7429_VERSION_MINOR	2
 #define BCM7429_VERSION_PATCH	0
 #define BCM7429_VERSION_CURRENT	((BCM7429_VERSION_MAJOR << 20) | \
 				 (BCM7429_VERSION_MINOR << 10) | \
 				 BCM7429_VERSION_PATCH)
 
 #define BCM7429_BATCH_CAP	64U
+
+#define BCM7429_XV_NUM_PORTS	4
+#define BCM7429_XV_MAX_WIDTH	1920
+#define BCM7429_XV_MAX_HEIGHT	1088
+#define BCM7429_XV_BUF_SIZE	(4U * 1024U * 1024U + 512U * 1024U) /* 4.5 MB */
+
+#ifndef FOURCC_NV12
+#define FOURCC_NV12 0x3231564e
+#define XVIMAGE_NV12 \
+   { \
+	FOURCC_NV12, \
+	XvYUV, \
+	LSBFirst, \
+	{'N','V','1','2', \
+	  0x00,0x00,0x00,0x10,0x80,0x00,0x00,0xAA,0x00,0x38,0x9B,0x71}, \
+	12, \
+	XvPlanar, \
+	2, \
+	0, 0, 0, 0, \
+	8, 8, 8, \
+	1, 2, 2, \
+	1, 2, 2, \
+	{'Y','U','V', \
+	  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}, \
+	XvTopToBottom \
+   }
+#endif
 
 enum {
 	OPTION_FBDEV = 0,
@@ -98,6 +132,12 @@ typedef Bool (*pfn_exaDriverInit)(ScreenPtr pScreen, ExaDriverPtr pScreenInfo);
 typedef void (*pfn_exaDriverFini)(ScreenPtr pScreen);
 typedef unsigned long (*pfn_exaGetPixmapOffset)(PixmapPtr pPix);
 typedef unsigned long (*pfn_exaGetPixmapPitch)(PixmapPtr pPix);
+typedef Bool (*pfn_exaDrawableIsOffscreen)(DrawablePtr pDrawable);
+typedef void (*pfn_exaMoveInPixmap)(PixmapPtr pPixmap);
+
+typedef struct {
+	int bt709; /* -1 = auto, 0 = BT.601, 1 = BT.709 */
+} BCM7429XvPortRec, *BCM7429XvPortPtr;
 
 typedef struct {
 	const char *fb_path;
@@ -118,6 +158,8 @@ typedef struct {
 	pfn_exaDriverFini fn_exaDriverFini;
 	pfn_exaGetPixmapOffset fn_exaGetPixmapOffset;
 	pfn_exaGetPixmapPitch fn_exaGetPixmapPitch;
+	pfn_exaDrawableIsOffscreen fn_exaDrawableIsOffscreen;
+	pfn_exaMoveInPixmap fn_exaMoveInPixmap;
 
 	OptionInfoPtr options;
 	DisplayModeRec builtin_mode;
@@ -156,6 +198,13 @@ typedef struct {
 	uint32_t  comp_color;
 	uint8_t   comp_op_type;   /* BCM7429_OP_* */
 	uint8_t   comp_blend;     /* BCM7429_BLEND_* */
+
+	/* Hardware XVideo (Xv) M2MC YUV staging & port state */
+	uint32_t xv_buf_off;
+	uint32_t xv_buf_size;
+	Atom xv_atom_bt709;
+	BCM7429XvPortRec xv_ports[BCM7429_XV_NUM_PORTS];
+	DevUnion xv_port_privates[BCM7429_XV_NUM_PORTS];
 } BCM7429Rec, *BCM7429Ptr;
 
 #define BCM7429PTR(p) ((BCM7429Ptr)((p)->driverPrivate))
@@ -840,6 +889,612 @@ static void bcm7429_exa_done_composite(PixmapPtr pDst)
 	(void)pDst;
 }
 
+/* ==================== XVideo (Xv) Acceleration ==================== */
+
+static XF86VideoEncodingRec bcm7429_xv_encodings[] = {
+	{ 0, "XV_IMAGE", BCM7429_XV_MAX_WIDTH, BCM7429_XV_MAX_HEIGHT, { 1, 1 } },
+};
+
+static XF86VideoFormatRec bcm7429_xv_formats[] = {
+	{ 24, TrueColor },
+	{ 32, TrueColor },
+};
+
+static char bcm7429_xv_attr_bt709[] = "XV_ITURBT_709";
+
+static XF86AttributeRec bcm7429_xv_attrs[] = {
+	{ XvGettable | XvSettable, -1, 1, bcm7429_xv_attr_bt709 },
+};
+
+static XF86ImageRec bcm7429_xv_images[] = {
+	XVIMAGE_NV12,
+	XVIMAGE_I420,
+	XVIMAGE_YV12,
+	XVIMAGE_YUY2,
+	XVIMAGE_UYVY,
+};
+
+static void bcm7429_interleave_uv_row(uint8_t *dst, const uint8_t *u,
+				      const uint8_t *v, uint32_t pairs)
+{
+	uint32_t *dst32 = (uint32_t *)dst;
+	uint32_t i = 0;
+
+	if ((((uintptr_t)u | (uintptr_t)v) & 3U) == 0U) {
+		const uint32_t *u32 = (const uint32_t *)u;
+		const uint32_t *v32 = (const uint32_t *)v;
+		uint32_t nwords = pairs >> 2;
+		uint32_t w;
+
+		for (w = 0; w < nwords; w++) {
+			uint32_t uw = u32[w];
+			uint32_t vw = v32[w];
+
+			dst32[0] = (uw & 0x000000ffU) |
+				   ((vw & 0x000000ffU) << 8) |
+				   ((uw & 0x0000ff00U) << 8) |
+				   ((vw & 0x0000ff00U) << 16);
+			dst32[1] = ((uw >> 16) & 0x000000ffU) |
+				   ((vw >> 8) & 0x0000ff00U) |
+				   ((uw >> 8) & 0x00ff0000U) |
+				   (vw & 0xff000000U);
+			dst32 += 2;
+		}
+		i = nwords << 2;
+	} else {
+		for (; i + 4U <= pairs; i += 4U) {
+			uint32_t u0 = u[i + 0U], u1 = u[i + 1U];
+			uint32_t u2 = u[i + 2U], u3 = u[i + 3U];
+			uint32_t v0 = v[i + 0U], v1 = v[i + 1U];
+			uint32_t v2 = v[i + 2U], v3 = v[i + 3U];
+
+			dst32[0] = u0 | (v0 << 8) | (u1 << 16) | (v1 << 24);
+			dst32[1] = u2 | (v2 << 8) | (u3 << 16) | (v3 << 24);
+			dst32 += 2;
+		}
+	}
+
+	dst = (uint8_t *)dst32;
+	for (; i < pairs; i++) {
+		*dst++ = u[i];
+		*dst++ = v[i];
+	}
+}
+
+static void bcm7429_xv_stop_video(ScrnInfoPtr pScrn, void *data, Bool cleanup)
+{
+	(void)pScrn;
+	(void)data;
+	(void)cleanup;
+}
+
+static int bcm7429_xv_set_port_attribute(ScrnInfoPtr pScrn, Atom attribute,
+					 INT32 value, void *data)
+{
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	BCM7429XvPortPtr port = (BCM7429XvPortPtr)data;
+
+	if (attribute == priv->xv_atom_bt709) {
+		if (value < -1 || value > 1)
+			return BadValue;
+		port->bt709 = (int)value;
+		return Success;
+	}
+	return BadMatch;
+}
+
+static int bcm7429_xv_get_port_attribute(ScrnInfoPtr pScrn, Atom attribute,
+					 INT32 *value, void *data)
+{
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	BCM7429XvPortPtr port = (BCM7429XvPortPtr)data;
+
+	if (attribute == priv->xv_atom_bt709) {
+		*value = (INT32)port->bt709;
+		return Success;
+	}
+	return BadMatch;
+}
+
+static void bcm7429_xv_query_best_size(ScrnInfoPtr pScrn, Bool motion,
+				       short vid_w, short vid_h,
+				       short drw_w, short drw_h,
+				       unsigned int *p_w, unsigned int *p_h,
+				       void *data)
+{
+	(void)pScrn;
+	(void)motion;
+	(void)vid_w;
+	(void)vid_h;
+	(void)data;
+
+	*p_w = (drw_w > 0) ? (unsigned int)drw_w : 0U;
+	*p_h = (drw_h > 0) ? (unsigned int)drw_h : 0U;
+}
+
+static int bcm7429_xv_query_image_attributes(ScrnInfoPtr pScrn, int id,
+					     unsigned short *w,
+					     unsigned short *h,
+					     int *pitches, int *offsets)
+{
+	int width, height, p0, p1, off1, off2, size;
+
+	(void)pScrn;
+
+	width = *w;
+	height = *h;
+	if (width > BCM7429_XV_MAX_WIDTH)
+		width = BCM7429_XV_MAX_WIDTH;
+	if (height > BCM7429_XV_MAX_HEIGHT)
+		height = BCM7429_XV_MAX_HEIGHT;
+
+	switch (id) {
+	case FOURCC_NV12:
+		width = (width + 1) & ~1;
+		height = (height + 1) & ~1;
+		p0 = (width + 3) & ~3;
+		p1 = p0;
+		off1 = p0 * height;
+		size = off1 + p1 * (height >> 1);
+		if (offsets) {
+			offsets[0] = 0;
+			offsets[1] = off1;
+		}
+		if (pitches) {
+			pitches[0] = p0;
+			pitches[1] = p1;
+		}
+		break;
+	case FOURCC_I420:
+	case FOURCC_YV12:
+		width = (width + 1) & ~1;
+		height = (height + 1) & ~1;
+		p0 = (width + 3) & ~3;
+		p1 = ((width >> 1) + 3) & ~3;
+		off1 = p0 * height;
+		off2 = off1 + p1 * (height >> 1);
+		size = off2 + p1 * (height >> 1);
+		if (offsets) {
+			offsets[0] = 0;
+			offsets[1] = off1;
+			offsets[2] = off2;
+		}
+		if (pitches) {
+			pitches[0] = p0;
+			pitches[1] = p1;
+			pitches[2] = p1;
+		}
+		break;
+	case FOURCC_YUY2:
+	case FOURCC_UYVY:
+		width = (width + 1) & ~1;
+		p0 = width * 2;
+		size = p0 * height;
+		if (offsets)
+			offsets[0] = 0;
+		if (pitches)
+			pitches[0] = p0;
+		break;
+	default:
+		return 0;
+	}
+
+	*w = (unsigned short)width;
+	*h = (unsigned short)height;
+	return size;
+}
+
+static int bcm7429_xv_put_image(ScrnInfoPtr pScrn,
+				short src_x, short src_y,
+				short drw_x, short drw_y,
+				short src_w, short src_h,
+				short drw_w, short drw_h,
+				int id, unsigned char *buf,
+				short width, short height,
+				Bool sync, RegionPtr clipBoxes,
+				void *data, DrawablePtr pDraw)
+{
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	BCM7429XvPortPtr port = (BCM7429XvPortPtr)data;
+	ScreenPtr pScreen;
+	PixmapPtr pPix;
+	uint32_t dst_off, dst_pitch;
+	uint32_t hw_src_fmt, hw_csc;
+	uint32_t w_al, h_al, dst_y_pitch, dst_uv_pitch = 0;
+	uint32_t uv_off_rel = 0, total_bytes;
+	uint8_t *dst_y_ptr;
+	Bool is_nv;
+	int pix_dx = 0, pix_dy = 0;
+	int nbox, i;
+	BoxPtr pbox;
+	Bool blitted = FALSE;
+	int64_t max_src_h;
+
+	(void)sync;
+
+	if (!priv->exa || !priv->xv_buf_size || !buf || !pDraw || !clipBoxes)
+		return BadAlloc;
+
+	switch (id) {
+	case FOURCC_NV12:
+	case FOURCC_I420:
+	case FOURCC_YV12:
+		is_nv = TRUE;
+		hw_src_fmt = BCM7429_PIXFMT_NV12;
+		break;
+	case FOURCC_YUY2:
+		is_nv = FALSE;
+		hw_src_fmt = BCM7429_PIXFMT_YUYV;
+		break;
+	case FOURCC_UYVY:
+		is_nv = FALSE;
+		hw_src_fmt = BCM7429_PIXFMT_UYVY;
+		break;
+	default:
+		return BadMatch;
+	}
+
+	if (width < 2 || height < 2 ||
+	    width > BCM7429_XV_MAX_WIDTH || height > BCM7429_XV_MAX_HEIGHT)
+		return BadValue;
+	if (src_w <= 0 || src_h <= 0 || drw_w <= 0 || drw_h <= 0)
+		return Success;
+	if (RegionNil(clipBoxes))
+		return Success;
+
+	pScreen = pDraw->pScreen;
+	if (pDraw->type == DRAWABLE_WINDOW)
+		pPix = pScreen->GetWindowPixmap((WindowPtr)pDraw);
+	else
+		pPix = (PixmapPtr)pDraw;
+	if (!pPix)
+		return BadAlloc;
+	if (pPix->drawable.bitsPerPixel != 32)
+		return BadMatch;
+
+	if (priv->fn_exaDrawableIsOffscreen &&
+	    !priv->fn_exaDrawableIsOffscreen(&pPix->drawable)) {
+		if (priv->fn_exaMoveInPixmap)
+			priv->fn_exaMoveInPixmap(pPix);
+		if (!priv->fn_exaDrawableIsOffscreen(&pPix->drawable))
+			return BadAlloc;
+	}
+
+	dst_off = (uint32_t)priv->fn_exaGetPixmapOffset(pPix);
+	dst_pitch = (uint32_t)priv->fn_exaGetPixmapPitch(pPix);
+	if (dst_pitch < (uint32_t)pPix->drawable.width * 4U ||
+	    dst_off >= priv->exa->memorySize ||
+	    (uint64_t)dst_off + (uint64_t)pPix->drawable.height * dst_pitch >
+	    priv->exa->memorySize)
+		return BadAlloc;
+
+#ifdef COMPOSITE
+	pix_dx = -pPix->screen_x;
+	pix_dy = -pPix->screen_y;
+#endif
+
+	/* Flush pending EXA M2MC batch before writing video into destination */
+	bcm7429_flush_batch(priv);
+
+	w_al = ((uint32_t)width + 1U) & ~1U;
+	h_al = ((uint32_t)height + 1U) & ~1U;
+	dst_y_ptr = priv->fbmem + priv->xv_buf_off;
+
+	if (is_nv) {
+		uint32_t src_y_pitch = (w_al + 3U) & ~3U;
+		uint32_t y_plane_bytes, uv_plane_bytes;
+		uint32_t y_rows = (uint32_t)height;
+		uint32_t uv_rows = (uint32_t)height >> 1;
+		uint32_t row;
+
+		dst_y_pitch = (w_al + 127U) & ~127U;
+		dst_uv_pitch = dst_y_pitch;
+		y_plane_bytes = dst_y_pitch * h_al;
+		uv_off_rel = (y_plane_bytes + 127U) & ~127U;
+		uv_plane_bytes = dst_uv_pitch * (h_al >> 1);
+		total_bytes = uv_off_rel + uv_plane_bytes;
+		if (total_bytes > priv->xv_buf_size)
+			return BadAlloc;
+
+		if (id == FOURCC_NV12) {
+			const uint8_t *src_y = buf;
+			const uint8_t *src_uv = buf + src_y_pitch * h_al;
+			uint8_t *dst_uv_ptr = dst_y_ptr + uv_off_rel;
+
+			if (src_y_pitch == dst_y_pitch &&
+			    uv_off_rel == y_plane_bytes &&
+			    y_rows == h_al) {
+				memcpy(dst_y_ptr, src_y, total_bytes);
+			} else {
+				uint8_t *dy = dst_y_ptr;
+				uint8_t *duv = dst_uv_ptr;
+
+				for (row = 0; row < y_rows; row++) {
+					memcpy(dy, src_y, w_al);
+					dy += dst_y_pitch;
+					src_y += src_y_pitch;
+				}
+				for (row = 0; row < uv_rows; row++) {
+					memcpy(duv, src_uv, w_al);
+					duv += dst_uv_pitch;
+					src_uv += src_y_pitch;
+				}
+			}
+		} else {
+			uint32_t src_uv_pitch = ((w_al >> 1) + 3U) & ~3U;
+			uint32_t uv_plane_src = src_uv_pitch * (h_al >> 1);
+			const uint8_t *src_y = buf;
+			const uint8_t *src_p1 = buf + src_y_pitch * h_al;
+			const uint8_t *src_p2 = src_p1 + uv_plane_src;
+			const uint8_t *src_u = (id == FOURCC_I420) ? src_p1 : src_p2;
+			const uint8_t *src_v = (id == FOURCC_I420) ? src_p2 : src_p1;
+			uint8_t *dy = dst_y_ptr;
+			uint8_t *duv = dst_y_ptr + uv_off_rel;
+			uint32_t uv_pairs = w_al >> 1;
+
+			if (src_y_pitch == dst_y_pitch && y_rows == h_al) {
+				memcpy(dy, src_y, y_plane_bytes);
+			} else {
+				for (row = 0; row < y_rows; row++) {
+					memcpy(dy, src_y, w_al);
+					dy += dst_y_pitch;
+					src_y += src_y_pitch;
+				}
+			}
+			for (row = 0; row < uv_rows; row++) {
+				bcm7429_interleave_uv_row(duv, src_u, src_v,
+							  uv_pairs);
+				duv += dst_uv_pitch;
+				src_u += src_uv_pitch;
+				src_v += src_uv_pitch;
+			}
+		}
+		max_src_h = (int64_t)(height & ~1);
+	} else {
+		uint32_t src_y_pitch = w_al * 2U;
+		uint32_t row_bytes = w_al * 2U;
+		uint32_t row;
+
+		dst_y_pitch = (row_bytes + 127U) & ~127U;
+		total_bytes = dst_y_pitch * (uint32_t)height;
+		if (total_bytes > priv->xv_buf_size)
+			return BadAlloc;
+
+		if (src_y_pitch == dst_y_pitch) {
+			memcpy(dst_y_ptr, buf, total_bytes);
+		} else {
+			const uint8_t *sy = buf;
+			uint8_t *dy = dst_y_ptr;
+
+			for (row = 0; row < (uint32_t)height; row++) {
+				memcpy(dy, sy, row_bytes);
+				dy += dst_y_pitch;
+				sy += src_y_pitch;
+			}
+		}
+		max_src_h = (int64_t)height;
+	}
+
+	/* Writeback staging buffer from CPU L1+L2 to DRAM for M2MC DMA */
+	bcm7429_cache_sync_flat(priv, priv->xv_buf_off, total_bytes,
+				BCM7429_SYNC_WBACK);
+
+	if (port->bt709 == 1)
+		hw_csc = BCM7429_CSC_BT709;
+	else if (port->bt709 == 0)
+		hw_csc = BCM7429_CSC_BT601;
+	else
+		hw_csc = BCM7429_CSC_AUTO;
+
+	nbox = RegionNumRects(clipBoxes);
+	pbox = RegionRects(clipBoxes);
+
+	for (i = 0; i < nbox; i++) {
+		int cx1 = (pbox[i].x1 > drw_x) ? pbox[i].x1 : drw_x;
+		int cy1 = (pbox[i].y1 > drw_y) ? pbox[i].y1 : drw_y;
+		int cx2 = (pbox[i].x2 < drw_x + drw_w) ? pbox[i].x2 : (drw_x + drw_w);
+		int cy2 = (pbox[i].y2 < drw_y + drw_h) ? pbox[i].y2 : (drw_y + drw_h);
+		int px1, py1, px2, py2, cw, ch;
+		int64_t sub_sx1, sub_sy1, sub_sx2, sub_sy2, sub_sw, sub_sh;
+		int64_t max_src_w = (int64_t)(width & ~1);
+		struct bcm7429_fb_yuv_blit yuv;
+
+		if (cx2 <= cx1 || cy2 <= cy1)
+			continue;
+
+		px1 = cx1 + pix_dx;
+		py1 = cy1 + pix_dy;
+		px2 = cx2 + pix_dx;
+		py2 = cy2 + pix_dy;
+
+		if (px1 < 0) {
+			cx1 -= px1;
+			px1 = 0;
+		}
+		if (py1 < 0) {
+			cy1 -= py1;
+			py1 = 0;
+		}
+		if (px2 > pPix->drawable.width) {
+			cx2 -= (px2 - pPix->drawable.width);
+			px2 = pPix->drawable.width;
+		}
+		if (py2 > pPix->drawable.height) {
+			cy2 -= (py2 - pPix->drawable.height);
+			py2 = pPix->drawable.height;
+		}
+
+		cw = px2 - px1;
+		ch = py2 - py1;
+		if (cw < 2 || ch < 2)
+			continue;
+
+		sub_sx1 = (int64_t)src_x +
+			  ((int64_t)(cx1 - drw_x) * (int64_t)src_w) / (int64_t)drw_w;
+		sub_sy1 = (int64_t)src_y +
+			  ((int64_t)(cy1 - drw_y) * (int64_t)src_h) / (int64_t)drw_h;
+		sub_sx2 = (int64_t)src_x +
+			  ((int64_t)(cx2 - drw_x) * (int64_t)src_w + (drw_w - 1)) /
+			  (int64_t)drw_w;
+		sub_sy2 = (int64_t)src_y +
+			  ((int64_t)(cy2 - drw_y) * (int64_t)src_h + (drw_h - 1)) /
+			  (int64_t)drw_h;
+
+		if (sub_sx1 < 0)
+			sub_sx1 = 0;
+		if (sub_sy1 < 0)
+			sub_sy1 = 0;
+		if (sub_sx2 > max_src_w)
+			sub_sx2 = max_src_w;
+		if (sub_sy2 > max_src_h)
+			sub_sy2 = max_src_h;
+
+		sub_sx1 &= ~1LL;
+		sub_sw = (sub_sx2 - sub_sx1 + 1) & ~1LL;
+		if (sub_sx1 + sub_sw > max_src_w)
+			sub_sw = (max_src_w - sub_sx1) & ~1LL;
+		if (sub_sw < 2) {
+			if (max_src_w < 2)
+				continue;
+			sub_sx1 = (max_src_w - 2) & ~1LL;
+			sub_sw = 2;
+		}
+
+		if (is_nv) {
+			sub_sy1 &= ~1LL;
+			sub_sh = (sub_sy2 - sub_sy1 + 1) & ~1LL;
+			if (sub_sy1 + sub_sh > max_src_h)
+				sub_sh = (max_src_h - sub_sy1) & ~1LL;
+			if (sub_sh < 2) {
+				if (max_src_h < 2)
+					continue;
+				sub_sy1 = (max_src_h - 2) & ~1LL;
+				sub_sh = 2;
+			}
+		} else {
+			sub_sh = sub_sy2 - sub_sy1;
+			if (sub_sy1 + sub_sh > max_src_h)
+				sub_sh = max_src_h - sub_sy1;
+			if (sub_sh < 2) {
+				if (max_src_h < 2)
+					continue;
+				sub_sy1 = max_src_h - 2;
+				sub_sh = 2;
+			}
+		}
+
+		memset(&yuv, 0, sizeof(yuv));
+		yuv.src_fmt = hw_src_fmt;
+		yuv.csc = hw_csc;
+		yuv.y_offset = priv->xv_buf_off;
+		yuv.y_pitch = dst_y_pitch;
+		yuv.uv_offset = is_nv ? (priv->xv_buf_off + uv_off_rel) : 0U;
+		yuv.uv_pitch = is_nv ? dst_uv_pitch : 0U;
+		yuv.src_x = (uint16_t)sub_sx1;
+		yuv.src_y = (uint16_t)sub_sy1;
+		yuv.src_w = (uint16_t)sub_sw;
+		yuv.src_h = (uint16_t)sub_sh;
+		yuv.dst_offset = dst_off;
+		yuv.dst_pitch = dst_pitch;
+		yuv.dst_fmt = BCM7429_PIXFMT_XRGB8888;
+		yuv.dst_x = (uint16_t)px1;
+		yuv.dst_y = (uint16_t)py1;
+		yuv.dst_w = (uint16_t)cw;
+		yuv.dst_h = (uint16_t)ch;
+		yuv.flags = 0U;
+
+		if (ioctl(priv->fb_fd, BCM7429_FB_YUV_BLIT, &yuv) < 0) {
+			static int xv_err_logged;
+			if (xv_err_logged < 5) {
+				xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+					   "BCM7429_FB_YUV_BLIT failed (fmt=%u %ux%u -> %u,%u %ux%u): %s\n",
+					   yuv.src_fmt, yuv.src_w, yuv.src_h,
+					   yuv.dst_x, yuv.dst_y,
+					   yuv.dst_w, yuv.dst_h,
+					   strerror(errno));
+				xv_err_logged++;
+			}
+		} else {
+			uint32_t dirty_lo = dst_off + (uint32_t)py1 * dst_pitch;
+			uint32_t dirty_hi = dst_off +
+					    (uint32_t)(py1 + ch - 1) * dst_pitch +
+					    (uint32_t)(px1 + cw) * 4U;
+			bcm7429_mark_gpu_dirty(priv, dirty_lo,
+					       dirty_hi - dirty_lo);
+			blitted = TRUE;
+		}
+	}
+
+	if (blitted)
+		DamageDamageRegion(pDraw, clipBoxes);
+
+	return Success;
+}
+
+static Bool bcm7429_init_xv(ScreenPtr pScreen, ScrnInfoPtr pScrn, BCM7429Ptr priv)
+{
+	XF86VideoAdaptorPtr adapt;
+	int i;
+
+	if (!priv->exa || !priv->xv_buf_size ||
+	    !(priv->caps.caps & BCM7429_FB_CAP_YUV_BLIT))
+		return FALSE;
+
+	adapt = xf86XVAllocateVideoAdaptorRec(pScrn);
+	if (!adapt)
+		return FALSE;
+
+	priv->xv_atom_bt709 = MakeAtom(bcm7429_xv_attr_bt709,
+				       strlen(bcm7429_xv_attr_bt709), TRUE);
+
+	for (i = 0; i < BCM7429_XV_NUM_PORTS; i++) {
+		priv->xv_ports[i].bt709 = -1; /* auto BT.601/BT.709 */
+		priv->xv_port_privates[i].ptr = &priv->xv_ports[i];
+	}
+
+	adapt->type = XvWindowMask | XvInputMask | XvImageMask;
+	adapt->flags = 0;
+	adapt->name = "BCM7429 M2MC Video";
+	adapt->nEncodings = ARRAY_SIZE(bcm7429_xv_encodings);
+	adapt->pEncodings = bcm7429_xv_encodings;
+	adapt->nFormats = ARRAY_SIZE(bcm7429_xv_formats);
+	adapt->pFormats = bcm7429_xv_formats;
+	adapt->nPorts = BCM7429_XV_NUM_PORTS;
+	adapt->pPortPrivates = priv->xv_port_privates;
+	adapt->nAttributes = ARRAY_SIZE(bcm7429_xv_attrs);
+	adapt->pAttributes = bcm7429_xv_attrs;
+	adapt->nImages = ARRAY_SIZE(bcm7429_xv_images);
+	adapt->pImages = bcm7429_xv_images;
+
+	adapt->PutVideo = NULL;
+	adapt->PutStill = NULL;
+	adapt->GetVideo = NULL;
+	adapt->GetStill = NULL;
+	adapt->StopVideo = bcm7429_xv_stop_video;
+	adapt->SetPortAttribute = bcm7429_xv_set_port_attribute;
+	adapt->GetPortAttribute = bcm7429_xv_get_port_attribute;
+	adapt->QueryBestSize = bcm7429_xv_query_best_size;
+	adapt->PutImage = bcm7429_xv_put_image;
+	adapt->ReputImage = NULL;
+	adapt->QueryImageAttributes = bcm7429_xv_query_image_attributes;
+
+	if (!xf86XVScreenInit(pScreen, &adapt, 1)) {
+		xf86XVFreeVideoAdaptorRec(adapt);
+		xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+			   "xf86XVScreenInit() failed; XVideo disabled\n");
+		return FALSE;
+	}
+
+	xf86XVFreeVideoAdaptorRec(adapt);
+	xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+		   "BCM7429 M2MC XVideo (Xv) enabled (ports=%d, max=%dx%d, staging=%.2f MB @ 0x%x, formats=NV12/I420/YV12/YUY2/UYVY)\n",
+		   BCM7429_XV_NUM_PORTS, BCM7429_XV_MAX_WIDTH,
+		   BCM7429_XV_MAX_HEIGHT,
+		   (double)priv->xv_buf_size / (1024.0 * 1024.0),
+		   priv->xv_buf_off);
+	return TRUE;
+}
+
 /* ==================== Direct /dev/fb0 Lifecycle ==================== */
 
 static Bool bcm7429_save_screen(ScreenPtr pScreen, int mode)
@@ -899,7 +1554,7 @@ static void bcm7429_block_handler(ScreenPtr pScreen, void *pTimeout)
 static Bool bcm7429_init_exa(ScreenPtr pScreen, ScrnInfoPtr pScrn, BCM7429Ptr priv)
 {
 	ExaDriverPtr exa;
-	uint32_t front_size;
+	uint32_t front_size, exa_mem_size;
 
 	if (!xf86LoadSubModule(pScrn, "exa")) {
 		xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
@@ -912,6 +1567,8 @@ static Bool bcm7429_init_exa(ScreenPtr pScreen, ScrnInfoPtr pScrn, BCM7429Ptr pr
 	priv->fn_exaDriverFini = (pfn_exaDriverFini)LoaderSymbol("exaDriverFini");
 	priv->fn_exaGetPixmapOffset = (pfn_exaGetPixmapOffset)LoaderSymbol("exaGetPixmapOffset");
 	priv->fn_exaGetPixmapPitch = (pfn_exaGetPixmapPitch)LoaderSymbol("exaGetPixmapPitch");
+	priv->fn_exaDrawableIsOffscreen = (pfn_exaDrawableIsOffscreen)LoaderSymbol("exaDrawableIsOffscreen");
+	priv->fn_exaMoveInPixmap = (pfn_exaMoveInPixmap)LoaderSymbol("exaMoveInPixmap");
 
 	if (!priv->fn_exaDriverAlloc || !priv->fn_exaDriverInit ||
 	    !priv->fn_exaDriverFini || !priv->fn_exaGetPixmapOffset ||
@@ -927,12 +1584,26 @@ static Bool bcm7429_init_exa(ScreenPtr pScreen, ScrnInfoPtr pScrn, BCM7429Ptr pr
 
 	front_size = (uint32_t)priv->line_length * (uint32_t)pScrn->virtualY;
 	front_size = (front_size + 127U) & ~127U;
+	exa_mem_size = priv->vram_size;
+
+	priv->xv_buf_off = 0;
+	priv->xv_buf_size = 0;
+	if ((priv->caps.caps & BCM7429_FB_CAP_YUV_BLIT) &&
+	    priv->vram_size > front_size + BCM7429_XV_BUF_SIZE + (2U * 1024U * 1024U)) {
+		uint32_t xv_off = (priv->vram_size - BCM7429_XV_BUF_SIZE) & ~127U;
+
+		if (xv_off > front_size + (2U * 1024U * 1024U)) {
+			priv->xv_buf_off = xv_off;
+			priv->xv_buf_size = priv->vram_size - xv_off;
+			exa_mem_size = xv_off;
+		}
+	}
 
 	exa->exa_major = EXA_VERSION_MAJOR;
 	exa->exa_minor = EXA_VERSION_MINOR;
 	exa->memoryBase = priv->fbmem;
 	exa->offScreenBase = front_size;
-	exa->memorySize = priv->vram_size;
+	exa->memorySize = exa_mem_size;
 	exa->pixmapOffsetAlign = 128;
 	exa->pixmapPitchAlign = 128;
 	exa->maxX = 4096;
@@ -965,15 +1636,18 @@ static Bool bcm7429_init_exa(ScreenPtr pScreen, ScrnInfoPtr pScrn, BCM7429Ptr pr
 
 	if (!priv->fn_exaDriverInit(pScreen, exa)) {
 		free(exa);
+		priv->xv_buf_off = 0;
+		priv->xv_buf_size = 0;
 		xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "exaDriverInit() failed\n");
 		return FALSE;
 	}
 
 	priv->exa = exa;
 	xf86DrvMsg(pScrn->scrnIndex, X_INFO,
-		   "BCM7429 M2MC EXA 2D acceleration enabled (VRAM=%.2f MB, offscreen=%.2f MB, batch=%u, composite=%s)\n",
+		   "BCM7429 M2MC EXA 2D acceleration enabled (VRAM=%.2f MB, offscreen=%.2f MB, xv_buf=%.2f MB, batch=%u, composite=%s)\n",
 		   (double)priv->vram_size / (1024.0 * 1024.0),
-		   (double)(priv->vram_size - front_size) / (1024.0 * 1024.0),
+		   (double)(exa_mem_size - front_size) / (1024.0 * 1024.0),
+		   (double)priv->xv_buf_size / (1024.0 * 1024.0),
 		   priv->batch_max,
 		   (exa->Composite != NULL) ? "on" : "off");
 	return TRUE;
@@ -1084,8 +1758,10 @@ static Bool bcm7429_screen_init(ScreenPtr pScreen, int argc, char **argv)
 	xf86SetBlackWhitePixels(pScreen);
 	xf86SetBackingStore(pScreen);
 
-	if (priv->use_exa)
-		bcm7429_init_exa(pScreen, pScrn, priv);
+	if (priv->use_exa && bcm7429_init_exa(pScreen, pScrn, priv)) {
+		if (priv->xv_buf_size > 0)
+			bcm7429_init_xv(pScreen, pScrn, priv);
+	}
 
 	miDCInitialize(pScreen, xf86GetPointerScreenFuncs());
 
@@ -1271,7 +1947,7 @@ static void bcm7429_free_screen(ScrnInfoPtr pScrn)
 static void bcm7429_identify(int flags)
 {
 	(void)flags;
-	xf86Msg(X_INFO, "%s: Broadcom BCM7429 M2MC 2D EXA driver\n",
+	xf86Msg(X_INFO, "%s: Broadcom BCM7429 M2MC 2D EXA + Xv driver\n",
 		BCM7429_DRIVER_NAME);
 }
 

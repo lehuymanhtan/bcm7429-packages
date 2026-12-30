@@ -10,6 +10,7 @@ BR2_CCACHE=y
 BR2_CCACHE_DIR="$(HOME)/.buildroot-ccache"
 BR2_CCACHE_INITIAL_SETUP="--max-size=2G"
 BR2_CCACHE_USE_BASEDIR=y
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_BCM7429_DESKTOP_PATH)/patches"
 
 # eudev required by xf86-input-evdev (packaged as eudev.ipk for USB kbd/mouse hotplug)
 BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y

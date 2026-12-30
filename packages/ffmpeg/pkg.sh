@@ -1,10 +1,10 @@
 PKGNAME="ffmpeg"
 PKGVER="7.1.1"
-PKGREL="1"
+PKGREL="2"
 PKG_SECTION="media"
 PKGDESC="Complete cross-platform multimedia framework (ffmpeg, ffprobe, libav*)"
-DEPENDS="bcm7429-core, openssl, zlib, xz, alsa-lib"
-BUILD_DEPENDS="alsa-lib"
+DEPENDS="bcm7429-core, openssl, zlib, xz, bzip2, alsa-lib"
+BUILD_DEPENDS="alsa-lib bzip2"
 SOURCE_URL="https://ffmpeg.org/releases/ffmpeg-${PKGVER}.tar.xz"
 
 build() {
@@ -38,6 +38,7 @@ build() {
         --disable-txtpages \
         --enable-openssl \
         --enable-zlib \
+        --enable-bzlib \
         --enable-lzma \
         --enable-alsa \
         --disable-xlib \

@@ -1,0 +1,252 @@
+avcodec: automatically prefer V4L2 M2M hardware video decoders
+
+On Linux platforms with a stateful V4L2 M2M decoder at /dev/video0 (such as
+BCM7429 AVD0), FFmpeg's default avcodec_find_decoder() selects the CPU
+software decoder instead of <codec>_v4l2m2m.
+
+When --avcodec-hw is not "none", --avcodec-codec is unset, and /dev/video0
+is readable/writable, try the matching *_v4l2m2m decoder first for the 7
+AVD0-supported codecs (H.264, MPEG-2, MPEG-1, MPEG-4, VC-1, VP8, H.263)
+with thread_count = 1 and thread_type = 0. Skip unsupported 10-bit/4:2:2/
+4:4:4 H.264 profiles up front, and automatically fall back to the standard
+software decoder if avcodec_open2() fails (e.g. device busy or missing FW).
+
+--- a/modules/codec/avcodec/video.c
++++ b/modules/codec/avcodec/video.c
+@@ -35,6 +35,10 @@
+ #include <vlc_cpu.h>
+ #include <vlc_atomic.h>
+ #include <assert.h>
++#ifdef __linux__
++# include <strings.h>
++# include <unistd.h>
++#endif
+ 
+ #include <libavcodec/avcodec.h>
+ #include <libavutil/mem.h>
+@@ -70,6 +74,7 @@
+     bool b_show_corrupted;
+     bool b_from_preroll;
+     bool b_hardware_only;
++    bool b_v4l2m2m;
+     enum AVDiscard i_skip_frame;
+ 
+     /* how many decoded frames are late */
+@@ -538,7 +543,8 @@
+     p_context->get_buffer2 = lavc_GetFrame;
+     p_context->opaque = p_dec;
+ 
+-    int i_thread_count = p_sys->b_hardware_only ? 1 : var_InheritInteger( p_dec, "avcodec-threads" );
++    int i_thread_count = (p_sys->b_hardware_only || p_sys->b_v4l2m2m)
++                         ? 1 : var_InheritInteger( p_dec, "avcodec-threads" );
+     if( i_thread_count <= 0 )
+     {
+         i_thread_count = vlc_GetCPUCount();
+@@ -555,6 +561,8 @@
+     i_thread_count = __MIN( i_thread_count, p_codec->id == AV_CODEC_ID_HEVC ? 32 : 16 );
+     msg_Dbg( p_dec, "allowing %d thread(s) for decoding", i_thread_count );
+     p_context->thread_count = i_thread_count;
++    if( p_sys->b_v4l2m2m )
++        p_context->thread_type = 0;
+ #if LIBAVCODEC_VERSION_MAJOR < 60
+     p_context->thread_safe_callbacks = true;
+ #endif
+@@ -614,6 +622,10 @@
+     /* ***** Open the codec ***** */
+     if( OpenVideoCodec( p_dec ) < 0 )
+     {
++        free( p_dec->fmt_out.video.p_palette );
++        p_dec->fmt_out.video.p_palette = NULL;
++        p_dec->p_sys = NULL;
++        p_dec->i_extra_picture_buffers = 0;
+         vlc_sem_destroy( &p_sys->sem_mt );
+         free( p_sys );
+         avcodec_free_context( &p_context );
+@@ -813,11 +825,178 @@
+  * the ffmpeg codec will be opened, some memory allocated. The vout is not yet
+  * opened (done after the first decoded frame).
+  *****************************************************************************/
++#ifdef __linux__
++static const char *v4l2m2m_decoder_name( unsigned i_codec_id )
++{
++    switch( i_codec_id )
++    {
++        case AV_CODEC_ID_H264:       return "h264_v4l2m2m";
++        case AV_CODEC_ID_MPEG2VIDEO: return "mpeg2_v4l2m2m";
++        case AV_CODEC_ID_MPEG1VIDEO: return "mpeg1_v4l2m2m";
++        case AV_CODEC_ID_MPEG4:      return "mpeg4_v4l2m2m";
++        case AV_CODEC_ID_VC1:        return "vc1_v4l2m2m";
++        case AV_CODEC_ID_VP8:        return "vp8_v4l2m2m";
++        case AV_CODEC_ID_H263:       return "h263_v4l2m2m";
++        default:                     return NULL;
++    }
++}
++
++static bool v4l2m2m_h264_profile_unsupported( int profile_idc )
++{
++    /* BCM7429 AVD0 supports 8-bit 4:2:0 only; skip 10-bit / 4:2:2 / 4:4:4 */
++    switch( profile_idc & 0xff )
++    {
++        case 44:  /* CAVLC 4:4:4 Intra */
++        case 110: /* High 10 / High 10 Intra */
++        case 122: /* High 4:2:2 / High 4:2:2 Intra */
++        case 244: /* High 4:4:4 Predictive / Intra */
++            return true;
++        default:
++            return false;
++    }
++}
++
++static bool v4l2m2m_is_profile_supported( const decoder_t *p_dec,
++                                          unsigned i_codec_id )
++{
++    if( i_codec_id != AV_CODEC_ID_H264 )
++        return true;
++
++    if( p_dec->fmt_in.i_profile > 0 &&
++        v4l2m2m_h264_profile_unsupported( p_dec->fmt_in.i_profile ) )
++        return false;
++
++    const uint8_t *extra = p_dec->fmt_in.p_extra;
++    int extra_size = p_dec->fmt_in.i_extra;
++    if( extra != NULL && extra_size >= 4 )
++    {
++        /* ISO/IEC 14496-15 avcC configuration record */
++        if( extra[0] == 1 )
++        {
++            if( v4l2m2m_h264_profile_unsupported( extra[1] ) )
++                return false;
++        }
++        /* Annex-B SPS NAL unit in extradata */
++        else if( extra_size >= 6 && extra[0] == 0 && extra[1] == 0 )
++        {
++            if( extra[2] == 0 && extra[3] == 1 && (extra[4] & 0x1f) == 7 )
++            {
++                if( v4l2m2m_h264_profile_unsupported( extra[5] ) )
++                    return false;
++            }
++            else if( extra[2] == 1 && (extra[3] & 0x1f) == 7 )
++            {
++                if( v4l2m2m_h264_profile_unsupported( extra[4] ) )
++                    return false;
++            }
++        }
++    }
++
++    return true;
++}
++
++static AVCodecContext *ffmpeg_AllocV4l2M2mContext( decoder_t *p_dec,
++                                                   const AVCodec **restrict codecp )
++{
++    unsigned i_codec_id;
++    const char *psz_namecodec;
++
++    if( p_dec->fmt_in.i_cat != VIDEO_ES )
++        return NULL;
++
++    /* Respect explicit --avcodec-codec override */
++    char *psz_decoder = var_InheritString( p_dec, "avcodec-codec" );
++    if( psz_decoder != NULL )
++    {
++        bool has_override = (*psz_decoder != '\0');
++        free( psz_decoder );
++        if( has_override )
++            return NULL;
++    }
++
++    /* Respect --avcodec-hw=none */
++    char *psz_hw = var_InheritString( p_dec, "avcodec-hw" );
++    if( psz_hw != NULL )
++    {
++        bool disabled = (strcasecmp( psz_hw, "none" ) == 0);
++        free( psz_hw );
++        if( disabled )
++            return NULL;
++    }
++
++    if( access( "/dev/video0", R_OK | W_OK ) != 0 )
++        return NULL;
++
++    if( !GetFfmpegCodec( p_dec->fmt_in.i_cat, p_dec->fmt_in.i_codec,
++                         &i_codec_id, &psz_namecodec ) )
++        return NULL;
++
++    const char *psz_v4l2 = v4l2m2m_decoder_name( i_codec_id );
++    if( psz_v4l2 == NULL )
++        return NULL;
++
++    if( !v4l2m2m_is_profile_supported( p_dec, i_codec_id ) )
++    {
++        msg_Dbg( p_dec, "skipping %s for unsupported profile (%d)",
++                 psz_v4l2, p_dec->fmt_in.i_profile );
++        return NULL;
++    }
++
++    vlc_init_avcodec( VLC_OBJECT(p_dec) );
++
++    const AVCodec *p_codec = avcodec_find_decoder_by_name( psz_v4l2 );
++    if( p_codec == NULL || (unsigned)p_codec->id != i_codec_id )
++        return NULL;
++
++    AVCodecContext *avctx = avcodec_alloc_context3( p_codec );
++    if( unlikely(avctx == NULL) )
++        return NULL;
++
++    avctx->debug = var_InheritInteger( p_dec, "avcodec-debug" );
++    avctx->opaque = p_dec;
++    *codecp = p_codec;
++    return avctx;
++}
++#endif
++
+ int InitVideoDec( vlc_object_t *obj )
+ {
+     decoder_t *p_dec = (decoder_t *)obj;
+     const AVCodec *p_codec;
+-    AVCodecContext *p_context = ffmpeg_AllocContext( p_dec, &p_codec );
++    AVCodecContext *p_context;
++
++#ifdef __linux__
++    p_context = ffmpeg_AllocV4l2M2mContext( p_dec, &p_codec );
++    if( p_context != NULL )
++    {
++        decoder_sys_t *p_sys = calloc( 1, sizeof(*p_sys) );
++        if( likely(p_sys != NULL) )
++        {
++            p_dec->p_sys = p_sys;
++            p_sys->p_context = p_context;
++            p_sys->p_codec = p_codec;
++            p_sys->profile = -1;
++            p_sys->level = -1;
++            p_sys->b_hardware_only = false;
++            p_sys->b_v4l2m2m = true;
++
++            if( InitVideoDecCommon( p_dec ) == VLC_SUCCESS )
++            {
++                msg_Info( p_dec, "Using V4L2 M2M hardware decoder (%s)",
++                          p_codec->name );
++                return VLC_SUCCESS;
++            }
++            msg_Warn( p_dec, "V4L2 M2M hardware decoder (%s) failed to open, "
++                      "falling back to software decoder", p_codec->name );
++        }
++        else
++        {
++            avcodec_free_context( &p_context );
++        }
++    }
++#endif
++
++    p_context = ffmpeg_AllocContext( p_dec, &p_codec );
+     if( p_context == NULL )
+         return VLC_EGENERIC;
+ 
+@@ -835,6 +1014,7 @@
+     p_sys->profile = -1;
+     p_sys->level = -1;
+     p_sys->b_hardware_only = false;
++    p_sys->b_v4l2m2m = false;
+ 
+     return InitVideoDecCommon( p_dec );
+ }

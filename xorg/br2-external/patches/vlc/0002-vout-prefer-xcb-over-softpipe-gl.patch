@@ -1,0 +1,31 @@
+vout/opengl: lower capability below xcb_xv and xcb_x11 for software GLX
+
+Mesa3D on BCM7429 uses the CPU softpipe GLX driver (built for GTK3).
+Upstream VLC assigns OpenGL vout display priority 270 (GLES2: 265),
+which outranks both xcb_xv (200) and xcb_x11 (100) and causes VLC to
+auto-select slow software GLX instead of hardware XVideo or MIT-SHM X11.
+
+Lower gl/gles2 vout display priority to 50/45 so VLC automatically prefers
+xcb_xv (200) -> xcb_x11 (100) -> gl (50) -> fb (30), while still allowing
+explicit selection via `vlc -V gl`.
+
+--- a/modules/video_output/opengl/display.c
++++ b/modules/video_output/opengl/display.c
+@@ -48,7 +48,7 @@
+ # define MODULE_VARNAME "gles2"
+     set_shortname (N_("OpenGL ES2"))
+     set_description (N_("OpenGL for Embedded Systems 2 video output"))
+-    set_capability ("vout display", 265)
++    set_capability ("vout display", 45)
+     set_callbacks (Open, Close)
+     add_shortcut ("opengles2", "gles2")
+     add_module ("gles2", "opengl es2", NULL,
+@@ -62,7 +62,7 @@
+     set_description (N_("OpenGL video output"))
+     set_category (CAT_VIDEO)
+     set_subcategory (SUBCAT_VIDEO_VOUT)
+-    set_capability ("vout display", 270)
++    set_capability ("vout display", 50)
+     set_callbacks (Open, Close)
+     add_shortcut ("opengl", "gl")
+     add_module ("gl", "opengl", NULL,
