@@ -401,7 +401,7 @@ def main() -> int:
     PKG_REL_OVERRIDES = {
         "xinit": "2",
         "lxpanel": "2",
-        "vlc": "2",
+        "vlc": "3",
     }
     STANDALONE_EXTRA_PKGS = {"ncurses", "alsa-lib", "bzip2", "sqlite3"}
 
@@ -851,7 +851,7 @@ def main() -> int:
             "[begin] (BCM7429 Desktop)\n"
             "  [exec] (Terminal) {lxterminal}\n"
             "  [exec] (File Manager) {pcmanfm}\n"
-            "  [exec] (VLC Media Player) {vlc -V xcb_x11}\n"
+            "  [exec] (VLC Media Player) {vlc}\n"
             "  [exec] (Audio Mixer) {alsamixergui}\n"
             "  [exec] (Appearance) {lxappearance}\n"
             "  [exec] (Image Viewer) {feh}\n"
