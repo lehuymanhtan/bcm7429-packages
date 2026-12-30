@@ -5,6 +5,12 @@ BR2_TOOLCHAIN_EXTERNAL=y
 BR2_TOOLCHAIN_EXTERNAL_BOOTLIN=y
 BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_MIPS32EL_GLIBC_STABLE=y
 
+# Enable Buildroot ccache for fast incremental CI rebuilds
+BR2_CCACHE=y
+BR2_CCACHE_DIR="$(HOME)/.buildroot-ccache"
+BR2_CCACHE_INITIAL_SETUP="--max-size=2G"
+BR2_CCACHE_USE_BASEDIR=y
+
 # eudev required by xf86-input-evdev (packaged as eudev.ipk for USB kbd/mouse hotplug)
 BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
 BR2_INIT_BUSYBOX=y

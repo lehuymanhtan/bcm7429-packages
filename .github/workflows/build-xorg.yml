@@ -56,6 +56,14 @@ jobs:
           restore-keys: |
             br-xorg-${{ env.BR_VERSION }}-
 
+      - name: Cache Buildroot ccache compiler objects
+        uses: actions/cache@v4
+        with:
+          path: ~/.buildroot-ccache
+          key: br-ccache-${{ env.BR_VERSION }}-${{ github.sha }}
+          restore-keys: |
+            br-ccache-${{ env.BR_VERSION }}-
+
       - name: Build modular X.Org + Full Desktop (Fluxbox + PCManFM + VLC + apps) via Buildroot
         run: |
           mkdir -p build/dl build/br-out
