@@ -70,6 +70,14 @@ jobs:
           # Ensure qt5x11extras is staged before VLC configures its Qt5 X11 GUI module
           sed -i 's/VLC_DEPENDENCIES += qt5base qt5svg/VLC_DEPENDENCIES += qt5base qt5svg qt5x11extras/' \
             "build/buildroot-${BR_VERSION}/package/vlc/vlc.mk"
+          # GCC 14 treats -Wincompatible-pointer-types as an error; relax for legacy libfm/pcmanfm/vlc C code
+          for pair in "libfm:LIBFM_CONF_ENV" "pcmanfm:PCMANFM_CONF_ENV" "vlc:VLC_CONF_ENV"; do
+            pkg="${pair%%:*}"
+            var="${pair#*:}"
+            mk="build/buildroot-${BR_VERSION}/package/${pkg}/${pkg}.mk"
+            sed -i "/autotools-package/i ${var} += CFLAGS=\"\$(TARGET_CFLAGS) -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration\"" "$mk"
+            grep -n "${var}" "$mk"
+          done
           cp xorg/xorg_defconfig build/br-out/.config
           make -C "build/buildroot-${BR_VERSION}" O="$PWD/build/br-out" olddefconfig
           make -C "build/buildroot-${BR_VERSION}" O="$PWD/build/br-out"
