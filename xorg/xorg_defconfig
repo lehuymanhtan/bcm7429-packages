@@ -41,7 +41,7 @@ BR2_PACKAGE_MESA3D=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y
 BR2_PACKAGE_MESA3D_OPENGL_GLX=y
 
-# Fonts, Window Managers, Terminal, File Manager & Desktop Apps (no web browser)
+# Fonts, Window Managers, Terminal, File Manager & bcm7429-desktop apps (no web browser)
 BR2_PACKAGE_DEJAVU=y
 BR2_PACKAGE_DEJAVU_MONO=y
 BR2_PACKAGE_DEJAVU_SANS=y
