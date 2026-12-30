@@ -57,7 +57,7 @@ Packages in `v1/mips32el/` are organized into simple groups with one subfolder p
 v1/mips32el/
   ├── Packages / Packages.gz
   ├── system/<pkg>/       # Shells, runtimes, editors & system utilities (bash, fish, python3+pip, 7zip, vim, htop, eudev, ...)
-  ├── net/<pkg>/          # Web, proxy, firewall & networking (nginx, php, frp, iptables, nftables, nc, vnstat, dhcpcd, wpa-supplicant, ...)
+  ├── net/<pkg>/          # Web, proxy, firewall & networking (nginx, php, frp, chrony, iptables, nftables, nc, vnstat, dhcpcd, wpa-supplicant, ...)
   ├── media/<pkg>/        # Audio & video (ffmpeg, vlc, alsa-lib, alsa-utils, ...)
   ├── libs/<pkg>/         # Shared libraries (ncurses, pcre2, sqlite3, bzip2, libffi, expat, libxml2, cairo, pango, libgtk3, qt5base, libffmpeg6, ...)
   ├── gui/
