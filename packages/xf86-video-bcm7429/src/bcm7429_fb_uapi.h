@@ -155,6 +155,24 @@ struct bcm7429_fb_blit_batch {
 #define BCM7429_FB_CAP_COMPOSITE	(1U << 2)
 #define BCM7429_FB_CAP_SOLID_MASK_A8	(1U << 3)
 #define BCM7429_FB_CAP_YUV_BLIT		(1U << 4)
+#define BCM7429_FB_CAP_DMABUF_BLIT	(1U << 5)
+
+struct bcm7429_fb_dmabuf_blit {
+	__s32 dmabuf_fd;	/* Exported dma-buf fd (contiguous DMA memory) */
+	__u32 src_offset;	/* Byte offset within dma-buf (usually 0) */
+	__u32 src_pitch;	/* Source bytes per row */
+	__u32 src_fmt;		/* BCM7429_PIXFMT_XRGB8888 / ARGB8888 / RGB565 */
+	__u16 src_x;		/* Source rect X */
+	__u16 src_y;		/* Source rect Y */
+	__u32 dst_offset;	/* Destination VRAM byte offset */
+	__u32 dst_pitch;	/* Destination bytes per row */
+	__u32 dst_fmt;		/* BCM7429_PIXFMT_XRGB8888 / ARGB8888 / RGB565 */
+	__u16 dst_x;		/* Destination rect X */
+	__u16 dst_y;		/* Destination rect Y */
+	__u16 width;		/* Copy width in pixels */
+	__u16 height;		/* Copy height in pixels */
+	__u32 flags;		/* Reserved (0) */
+};
 
 struct bcm7429_fb_yuv_blit {
 	__u32 src_fmt;		/* BCM7429_PIXFMT_NV12 / NV21 / YUYV / UYVY */
@@ -198,5 +216,6 @@ struct bcm7429_fb_caps {
 #define BCM7429_FB_BLIT_BATCH		_IOW('B', 0x09, struct bcm7429_fb_blit_batch)
 #define BCM7429_FB_GET_CAPS		_IOR('B', 0x0a, struct bcm7429_fb_caps)
 #define BCM7429_FB_YUV_BLIT		_IOW('B', 0x0b, struct bcm7429_fb_yuv_blit)
+#define BCM7429_FB_DMABUF_BLIT		_IOW('B', 0x0c, struct bcm7429_fb_dmabuf_blit)
 
 #endif /* _BCM7429_FB_UAPI_H */

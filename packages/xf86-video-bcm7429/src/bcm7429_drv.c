@@ -157,12 +157,13 @@ typedef struct {
 } BCM7429XvPortRec, *BCM7429XvPortPtr;
 
 #ifdef DRI3
-typedef struct {
+typedef struct _BCM7429Dri3PixRec {
 	Bool is_dri3;
 	int fd;
 	void *map;
 	size_t map_size;
 	uint32_t stride;
+	struct _BCM7429Dri3PixRec *next;
 } BCM7429Dri3PixRec, *BCM7429Dri3PixPtr;
 #endif
 
@@ -184,6 +185,7 @@ typedef struct {
 	char drm_render_node[32];
 #ifdef DRI3
 	DevPrivateKeyRec dri3_pix_key;
+	BCM7429Dri3PixPtr dri3_pix_list;
 	DestroyPixmapProcPtr DestroyPixmap;
 	SourceValidateProcPtr SourceValidate;
 #endif
@@ -491,6 +493,70 @@ static Bool bcm7429_exa_upload_to_screen(PixmapPtr pDst, int x, int y,
 		return TRUE;
 	if (off + (uint32_t)(y + h) * dst_pitch > priv->vram_size)
 		return FALSE;
+
+#ifdef DRI3
+	/*
+	 * Zero-copy hardware M2MC DMA-BUF -> VRAM blit for DRI3 3D frames.
+	 * Avoids CPU memcpy() reads from _CACHE_UNCACHED CMA memory (~18 MB/s
+	 * at 100% CPU) by letting M2MC DMA directly from the CMA physical addr.
+	 */
+	if ((priv->caps.caps & BCM7429_FB_CAP_DMABUF_BLIT) &&
+	    priv->dri3_enabled && priv->dri3_pix_list && src_pitch > 0) {
+		BCM7429Dri3PixPtr dp;
+		uintptr_t src_addr = (uintptr_t)src;
+
+		for (dp = priv->dri3_pix_list; dp != NULL; dp = dp->next) {
+			if (!dp->is_dri3 || dp->fd < 0 || !dp->map)
+				continue;
+			if ((uint32_t)src_pitch != dp->stride)
+				continue;
+			if (src_addr < (uintptr_t)dp->map ||
+			    src_addr >= (uintptr_t)dp->map + dp->map_size)
+				continue;
+
+			{
+				size_t byte_off = (size_t)(src_addr - (uintptr_t)dp->map);
+				uint32_t src_y = (uint32_t)(byte_off / dp->stride);
+				uint32_t row_off = (uint32_t)(byte_off % dp->stride);
+				uint32_t dst_fmt, dst_bpp;
+
+				if ((row_off % bpp) == 0 &&
+				    bcm7429_pixmap_fmt(pDst, &dst_fmt, &dst_bpp) &&
+				    dst_bpp == bpp &&
+				    (dst_fmt == BCM7429_PIXFMT_XRGB8888 ||
+				     dst_fmt == BCM7429_PIXFMT_ARGB8888 ||
+				     dst_fmt == BCM7429_PIXFMT_RGB565)) {
+					struct bcm7429_fb_dmabuf_blit req;
+					uint32_t rect_lo = off + (uint32_t)y * dst_pitch;
+					uint32_t rect_len = (uint32_t)h * dst_pitch;
+
+					bcm7429_flush_batch(priv);
+
+					memset(&req, 0, sizeof(req));
+					req.dmabuf_fd  = dp->fd;
+					req.src_offset = 0;
+					req.src_pitch  = dp->stride;
+					req.src_fmt    = dst_fmt;
+					req.src_x      = (uint16_t)(row_off / bpp);
+					req.src_y      = (uint16_t)src_y;
+					req.dst_offset = off;
+					req.dst_pitch  = dst_pitch;
+					req.dst_fmt    = dst_fmt;
+					req.dst_x      = (uint16_t)x;
+					req.dst_y      = (uint16_t)y;
+					req.width      = (uint16_t)w;
+					req.height     = (uint16_t)h;
+
+					if (ioctl(priv->fb_fd, BCM7429_FB_DMABUF_BLIT, &req) == 0) {
+						bcm7429_mark_gpu_dirty(priv, rect_lo, rect_len);
+						return TRUE;
+					}
+				}
+			}
+			break;
+		}
+	}
+#endif
 
 	bcm7429_flush_batch(priv);
 
@@ -1948,6 +2014,7 @@ static Bool bcm7429_init_exa(ScreenPtr pScreen, ScrnInfoPtr pScrn, BCM7429Ptr pr
 
 typedef Bool (*pfn_dri3_screen_init)(ScreenPtr screen,
 				     const dri3_screen_info_rec *info);
+typedef Bool (*pfn_mi_sync_shm_screen_init)(ScreenPtr screen);
 #ifdef PRESENT
 typedef Bool (*pfn_present_screen_init)(ScreenPtr screen,
 					present_screen_info_ptr info);
@@ -1973,6 +2040,17 @@ static Bool bcm7429_dri3_destroy_pixmap(PixmapPtr pPix)
 		BCM7429Dri3PixPtr dp = bcm7429_get_dri3_pix(priv, pPix);
 
 		if (dp && dp->is_dri3) {
+			BCM7429Dri3PixPtr *pp = &priv->dri3_pix_list;
+
+			while (*pp) {
+				if (*pp == dp) {
+					*pp = dp->next;
+					break;
+				}
+				pp = &(*pp)->next;
+			}
+			dp->next = NULL;
+
 			if (dp->map) {
 				/* Clear devPrivate.ptr before EXA/fb destroy so they never free() mmap memory */
 				pScreen->ModifyPixmapHeader(pPix, 0, 0, -1, -1, -1, NULL);
@@ -2112,6 +2190,8 @@ static PixmapPtr bcm7429_dri3_pixmap_from_fds(ScreenPtr pScreen,
 		dp->map = map;
 		dp->map_size = map_size;
 		dp->stride = strides[0];
+		dp->next = priv->dri3_pix_list;
+		priv->dri3_pix_list = dp;
 	} else {
 		pScreen->ModifyPixmapHeader(pPix, 0, 0, -1, -1, -1, NULL);
 		pScreen->DestroyPixmap(pPix);
@@ -2247,6 +2327,7 @@ static Bool bcm7429_init_dri3(ScreenPtr pScreen, ScrnInfoPtr pScrn,
 			      BCM7429Ptr priv)
 {
 	pfn_dri3_screen_init fn_dri3_init;
+	pfn_mi_sync_shm_screen_init fn_sync_shm_init;
 #ifdef PRESENT
 	pfn_present_screen_init fn_present_init;
 #endif
@@ -2278,6 +2359,12 @@ static Bool bcm7429_init_dri3(ScreenPtr pScreen, ScrnInfoPtr pScrn,
 		return FALSE;
 	}
 
+	fn_sync_shm_init = (pfn_mi_sync_shm_screen_init)LoaderSymbol("miSyncShmScreenInit");
+	if (!fn_sync_shm_init || !fn_sync_shm_init(pScreen)) {
+		xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+			   "miSyncShmScreenInit unavailable or failed; DRI3 fences may fail\n");
+	}
+
 	if (!dixRegisterPrivateKey(&priv->dri3_pix_key, PRIVATE_PIXMAP,
 				   sizeof(BCM7429Dri3PixRec))) {
 		xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
@@ -2305,8 +2392,11 @@ static Bool bcm7429_init_dri3(ScreenPtr pScreen, ScrnInfoPtr pScrn,
 
 	priv->dri3_enabled = TRUE;
 	xf86DrvMsg(pScrn->scrnIndex, X_INFO,
-		   "BCM7429 DRI3 + Present enabled via %s (linear DMA-BUF -> M2MC EXA)\n",
-		   priv->drm_render_node);
+		   "BCM7429 DRI3 + Present enabled via %s (%s)\n",
+		   priv->drm_render_node,
+		   (priv->caps.caps & BCM7429_FB_CAP_DMABUF_BLIT) ?
+		   "zero-copy M2MC DMA-BUF -> VRAM" :
+		   "linear DMA-BUF -> M2MC EXA");
 	return TRUE;
 }
 #endif /* DRI3 */
