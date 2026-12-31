@@ -1,0 +1,2243 @@
+Package: 7zip
+Version: 25.01-1
+Depends: bcm7429-core
+Provides: 7z, p7zip
+Section: utils
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 46bc5be7fe04e33bce8a23533db24acc
+SHA256sum: c7f9beb5bd67aa3cef7e25a2b34f8ea6390cc9f660f05f606f5f517ae470cd1a
+Size: 1492248
+Filename: system/7zip/7zip_25.01-1_mips32el.ipk
+Description: 7-Zip file archiver (7zz / 7z) supporting 7z, zip, tar, xz, zstd, rar, iso
+Priority: optional
+
+Package: adwaita-icon-theme
+Version: 3.37.2-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: a6f04e382b65535ae414ce5871efcd6c
+SHA256sum: 41b2ac87e57ef5ea32de09d35aab48b9c4c5ed77a173bf2858e851425382bdff
+Size: 11981850
+Filename: gui/adwaita-icon-theme/adwaita-icon-theme_3.37.2-1_mips32el.ipk
+Description: adwaita-icon-theme (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: alsa-lib
+Version: 1.2.13-1
+Depends: bcm7429-core
+Section: sound
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 6cc3ab451ea911182c61ed4c13a463b9
+SHA256sum: 61681a6811ae24867ddd11bf0cc31304111ca123152a41969c756b793dfaf724
+Size: 426268
+Filename: media/alsa-lib/alsa-lib_1.2.13-1_mips32el.ipk
+Description: Advanced Linux Sound Architecture (ALSA) userspace library
+Priority: optional
+
+Package: alsa-utils
+Version: 1.2.13-1
+Depends: bcm7429-core, alsa-lib, ncurses
+Section: sound
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 1c8baaac9b6f8ac69d83c56f3f128b11
+SHA256sum: 6b331b404e3ad1b6845e50848d0505de491b25b431eb1e1546297b4e5c882ebb
+Size: 1182172
+Filename: media/alsa-utils/alsa-utils_1.2.13-1_mips32el.ipk
+Description: ALSA command-line utilities (aplay, arecord, amixer, alsamixer)
+Priority: optional
+
+Package: alsamixergui
+Version: 0.9.0rc2-1-1
+Depends: alsa-lib, bcm7429-core, fltk, fonts-dejavu
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 54e2689a902bc2e5cbafa4474e03e3bd
+SHA256sum: ff66041000d4b028724cf33bb2adf7abc57aec9842e35aae196cfa44e9819cf5
+Size: 26356
+Filename: gui/alsamixergui/alsamixergui_0.9.0rc2-1-1_mips32el.ipk
+Description: alsamixergui (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: at-spi2-core
+Version: 2.58.2-1
+Depends: bcm7429-core, dbus, libglib2, libx11, libxi, libxtst
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 7f8be8aa646799c7f68207a8f38a0500
+SHA256sum: d27f02d61639f28fbb831be1108318796cb106266d409b6f659071de588daada
+Size: 235124
+Filename: libs/at-spi2-core/at-spi2-core_2.58.2-1_mips32el.ipk
+Description: at-spi2-core (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: bash
+Version: 5.2.37-1
+Depends: bcm7429-core, ncurses
+Section: shells
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 474a5b1c5e7551d625689fa358735e9a
+SHA256sum: a65a91f981c7600f86bf2a1b37e358b39f5eb28129aec0c72fa871365f3a2a78
+Size: 601492
+Filename: system/bash/bash_5.2.37-1_mips32el.ipk
+Description: GNU Bourne Again SHell
+Priority: optional
+
+Package: bcm7429-desktop
+Version: 1.0-1
+Depends: xorg, fluxbox, openbox, pcmanfm, xterm, feh, mupdf, alsamixergui, vlc, dbus, adwaita-icon-theme, hicolor-icon-theme, shared-mime-info, fonts-dejavu, alsa-utils
+Section: x11
+Architecture: all
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: a573d5e1fa93a2070763de144cdf5b07
+SHA256sum: 043e25ad38f36e0e0adc7aa2ec9de45b889db69adfc92d0fb4afcbfa90428c33
+Size: 1862
+Filename: gui/bcm7429-desktop/bcm7429-desktop_1.0-1_all.ipk
+Description: Full lightweight X11 desktop bundle for BCM7429 (Fluxbox + PCManFM + VLC + Feh + MuPDF + AlsaMixerGUI)
+Priority: optional
+
+Package: bcm7429-desktop
+Version: 1.1-1
+Depends: xorg, openbox, lxpanel, lxmenu-data, lxterminal, lxappearance, pcmanfm, fluxbox, xterm, feh, mupdf, alsamixergui, vlc, dbus, adwaita-icon-theme, hicolor-icon-theme, shared-mime-info, fonts-dejavu, alsa-utils
+Section: x11
+Architecture: all
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 9dae90fd709901f4c5a0ffbd87dd6926
+SHA256sum: cf2f4721d155ac5a5626eee71cb9ffc96ea56e687c17dd7386ee608e7bb6502c
+Size: 4128
+Filename: gui/bcm7429-desktop/bcm7429-desktop_1.1-1_all.ipk
+Description: Full LXDE-style X11 desktop bundle for BCM7429 (Openbox + LXPanel + PCManFM + LXTerminal + LXAppearance + VLC)
+Priority: optional
+
+Package: bcm7429-desktop
+Version: 1.2-1
+Depends: xorg, openbox, lxpanel, lxmenu-data, lxterminal, lxappearance, bcm7429-settings, pcmanfm, fluxbox, xterm, feh, mupdf, alsamixergui, vlc, dbus, adwaita-icon-theme, hicolor-icon-theme, shared-mime-info, fonts-dejavu, alsa-utils
+Section: x11
+Architecture: all
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 1c3f84ebfe0eb0a3b1e7e38aae7574ec
+SHA256sum: bbd3af6ed6740c5c7b9cd9e6aa455693de484e1438b7b433bcae90276b19c00f
+Size: 4316
+Filename: gui/bcm7429-desktop/bcm7429-desktop_1.2-1_all.ipk
+Description: Full LXDE-style X11 desktop bundle for BCM7429 (Openbox + LXPanel + PCManFM + LXTerminal + Settings + VLC)
+Priority: optional
+
+Package: bcm7429-desktop
+Version: 1.3-1
+Depends: xorg, openbox, lxpanel, lxmenu-data, lxterminal, lxappearance, lxtask, gpicview, bcm7429-settings, pcmanfm, fluxbox, xterm, feh, mupdf, alsamixergui, vlc, dbus, adwaita-icon-theme, hicolor-icon-theme, shared-mime-info, fonts-dejavu, alsa-utils
+Section: x11
+Architecture: all
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 47cbf0a5eaa4844f5129779eb5860f57
+SHA256sum: b394fdcf424ecb08e3bb6677dba6e54f2b4b636cf19352316879ca05c3851f5c
+Size: 4354
+Filename: gui/bcm7429-desktop/bcm7429-desktop_1.3-1_all.ipk
+Description: Full LXDE-style X11 desktop bundle for BCM7429 (Openbox + LXPanel + PCManFM + LXTerminal + LXTask + GPicView + Settings + VLC)
+Priority: optional
+
+Package: bcm7429-settings
+Version: 1.0.0-1
+Depends: adwaita-icon-theme, at-spi2-core, bcm7429-core, cairo, fonts-dejavu, gdk-pixbuf, harfbuzz, hicolor-icon-theme, libglib2, libgtk3, pango, xkbcomp, xkeyboard-config, xrandr, xrdb
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: d795a3808a04c246a410e15830982d34
+SHA256sum: e4e1e27d6edf699adccb18e846b1be714e61720b8f9f01e4177e5c3a399a3a6e
+Size: 27034
+Filename: gui/bcm7429-settings/bcm7429-settings_1.0.0-1_mips32el.ipk
+Description: bcm7429-settings (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: bcm7429-settings
+Version: 1.1.0-1
+Depends: adwaita-icon-theme, at-spi2-core, bcm7429-core, cairo, fonts-dejavu, gdk-pixbuf, harfbuzz, hicolor-icon-theme, libglib2, libgtk3, pango, xkbcomp, xkeyboard-config, xrandr, xrdb
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: c46a6560ef4001ebb2ff344287dfcebf
+SHA256sum: 54f87d384bc3cdec6fabcf6a9320ecd3c4bf5a900e1345ac377792ad08b64388
+Size: 49408
+Filename: gui/bcm7429-settings/bcm7429-settings_1.1.0-1_mips32el.ipk
+Description: bcm7429-settings (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: bzip2
+Version: 1.0.8-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 26ff4adec981bb634215e60afdc6785a
+SHA256sum: a4a8345ad88c07dad062d1b96eb43c08efae44b4c76153099932431ebecba2ee
+Size: 84448
+Filename: libs/bzip2/bzip2_1.0.8-1_mips32el.ipk
+Description: High-quality block-sorting file compressor and libbz2
+Priority: optional
+
+Package: cairo
+Version: 1.18.4-1
+Depends: bcm7429-core, fontconfig, freetype, libglib2, libpng, libx11, libxcb, pixman, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 0b3cf0e975b367045977042672cf9382
+SHA256sum: 7e31dd95f1fe48bc81cbf2d1a074951a03d415f98d145ce6d219babe483c0968
+Size: 705794
+Filename: libs/cairo/cairo_1.18.4-1_mips32el.ipk
+Description: cairo (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: chrony
+Version: 4.8-1
+Depends: bcm7429-core
+Provides: ntp, ntpd
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 44830f2a4ada84cbe727524a7385f2e9
+SHA256sum: bbd2d9a1275b1ba58b3f7d99ac048608c13fa7be95cd357a9997166aec20e76e
+Size: 228516
+Filename: net/chrony/chrony_4.8-1_mips32el.ipk
+Description: Lightweight NTP client and daemon (chronyd + chronyc) for automatic clock sync
+Priority: optional
+
+Package: dbus
+Version: 1.14.10-1
+Depends: bcm7429-core, expat, libx11
+Section: system
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 5cb13e1b0702054fa386e87200cedfcb
+SHA256sum: 7657732a670e2ddb7dfa490f403ef90194d73d76c4213be039659c769ac35ed7
+Size: 308436
+Filename: system/dbus/dbus_1.14.10-1_mips32el.ipk
+Description: dbus (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: dhcpcd
+Version: 10.2.2-1
+Depends: bcm7429-core
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: a4f8a24f5f0bcffb1b54d9b1d45d25de
+SHA256sum: 9539b0505aa4dca3f91fc23954eb5d050f8c3509e51b8532d821b20f9ef36ce5
+Size: 173576
+Filename: net/dhcpcd/dhcpcd_10.2.2-1_mips32el.ipk
+Description: RFC2131 compliant DHCP / IPv6RA client daemon
+Priority: optional
+
+Package: encodings
+Version: 1.1.0-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 6a96ff74cf54fcc77c3e159a219485fd
+SHA256sum: 71dce1d2ed03874d80520b3741eef137f6116823cbf0d0fae6edcac7641f9825
+Size: 583908
+Filename: gui/xorg/encodings/encodings_1.1.0-1_mips32el.ipk
+Description: encodings (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: eudev
+Version: 3.2.14-1
+Depends: bcm7429-core, kmod, openssl, util-linux, xz, zlib, zstd
+Section: system
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 0f785f7589ef3e25bb1b5d90faa124b4
+SHA256sum: 6c53789877d30b377d574e4e63690f6181215f9bff3ba2993c545ce2f77e82c1
+Size: 2053790
+Filename: system/eudev/eudev_3.2.14-1_mips32el.ipk
+Description: eudev (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: expat
+Version: 2.8.1-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 4e046a7a3a9c2dabe90085753907fa6c
+SHA256sum: b2fb72c522ebccbc5dfcd9c6ebe848f6b51a852b2d9b5cf2aba66c5cb4dc3125
+Size: 93426
+Filename: libs/expat/expat_2.8.1-1_mips32el.ipk
+Description: Stream-oriented XML parser library in C
+Priority: optional
+
+Package: fastfetch
+Version: 2.73.1-1
+Depends: bcm7429-core
+Section: utils
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 1bd28a5105e8c6a5b80db4138c3a7c05
+SHA256sum: 3d1597e5ea2ce77367034ea0a94565e9d772defc62f46c0bcc0405a88f4cd274
+Size: 936002
+Filename: system/fastfetch/fastfetch_2.73.1-1_mips32el.ipk
+Description: Fast, feature-rich and customizable system information tool written in C
+Priority: optional
+
+Package: feh
+Version: 3.11.2-1
+Depends: bcm7429-core, imlib2, libpng, libx11, libxinerama
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: efe461e8adc3764833fb732dec644afe
+SHA256sum: d0d7588d1ea33aeb632ac52865ad37611096d0ab795b708e8767ba3ddffb2ff2
+Size: 128254
+Filename: gui/feh/feh_3.11.2-1_mips32el.ipk
+Description: feh (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: ffmpeg
+Version: 7.1.1-1
+Depends: bcm7429-core, openssl, zlib, xz, alsa-lib
+Section: media
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 50a80f8bf2a0d03d38eefff1c31dfbd8
+SHA256sum: dd1cc5ddcd6362bbbbbc6b722a7193f07026ef2594629c12e25923e2ff19a394
+Size: 11353372
+Filename: media/ffmpeg/ffmpeg_7.1.1-1_mips32el.ipk
+Description: Complete cross-platform multimedia framework (ffmpeg, ffprobe, libav*)
+Priority: optional
+
+Package: ffmpeg
+Version: 7.1.1-2
+Depends: bcm7429-core, openssl, zlib, xz, bzip2, alsa-lib
+Section: media
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 45d8955097eaf16e872db1570b7022be
+SHA256sum: c4107989690748bf77d1ac3cb36c02a76ba86c22975115488a7f725c357d2b3e
+Size: 11353768
+Filename: media/ffmpeg/ffmpeg_7.1.1-2_mips32el.ipk
+Description: Complete cross-platform multimedia framework (ffmpeg, ffprobe, libav*)
+Priority: optional
+
+Package: fish
+Version: 3.7.1-1
+Depends: bcm7429-core, ncurses, pcre2
+Section: shells
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 4ce5c4342b2a3c068b024e9eaec3df59
+SHA256sum: cb4ba06b79da261c39e8e4941386034e2771f0715c5ee68401fc90d2c3fe2684
+Size: 4503130
+Filename: system/fish/fish_3.7.1-1_mips32el.ipk
+Description: Friendly Interactive SHell (C++11 3.7 LTS release for MIPS32r1)
+Priority: optional
+
+Package: fltk
+Version: 1.3.7-1
+Depends: bcm7429-core, cairo, fontconfig, libjpeg, libpng, libx11, libxcursor, libxext, libxfixes, libxft, libxinerama, libxrender, pixman, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 8c2dc1e811fa1b670466bae31407b759
+SHA256sum: 2e18039ca300b30135ee8b4b1315b98c488d6da9e54811861409855768a76234
+Size: 725354
+Filename: libs/fltk/fltk_1.3.7-1_mips32el.ipk
+Description: fltk (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: fluxbox
+Version: 1.3.7-1
+Depends: bcm7429-core, fontconfig, fonts-dejavu, freetype, imlib2, libfribidi, libx11, libxext, libxft, libxinerama, libxpm, libxrandr, libxrender, xmodmap
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 02992450e7f63fa6716ce72cd33db6e2
+SHA256sum: ca900c224a6d5a7575ad429e78746307d66e30e1e88d8a2d3ba6074267efac32
+Size: 990582
+Filename: gui/fluxbox/fluxbox_1.3.7-1_mips32el.ipk
+Description: fluxbox (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: font-alias
+Version: 1.0.5-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 7be79be22f9f795fa7dbd6f7eed99596
+SHA256sum: dfcf8123fcb7b08473de45aa01e8c302ca41be5fa97dbe895f3b693e3a8747cd
+Size: 2902
+Filename: gui/xorg/font-alias/font-alias_1.0.5-1_mips32el.ipk
+Description: font-alias (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: font-cursor-misc
+Version: 1.0.4-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: b7c8485498bab90aa31a2d29841e07d5
+SHA256sum: b0c999663a9a8a77f7b2864a6024b993c816c4b63c0153816c03a6515612e17e
+Size: 8592
+Filename: gui/xorg/font-cursor-misc/font-cursor-misc_1.0.4-1_mips32el.ipk
+Description: font-cursor-misc (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: font-misc-misc
+Version: 1.1.3-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: a7657abf437e44cd9ef7a4adf02d2530
+SHA256sum: 020dc8d7a7e082c3bdf860cdc270b36be549298c6dfcff190b62a11bebf3ac2e
+Size: 3665054
+Filename: gui/xorg/font-misc-misc/font-misc-misc_1.1.3-1_mips32el.ipk
+Description: font-misc-misc (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: fontconfig
+Version: 2.17.1-1
+Depends: bcm7429-core, expat, freetype
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 1d070bc389d4a4855c57e5815e142c4d
+SHA256sum: e3d1234dbbdc5ae2b111e2f7a796e96e845ca4836913f54c3475f7fca0643d32
+Size: 203542
+Filename: libs/fontconfig/fontconfig_2.17.1-1_mips32el.ipk
+Description: fontconfig (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: fonts-dejavu
+Version: 2.37-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: b5817996c411dbfe34485028cd08f795
+SHA256sum: 3c654e63f0b12a21aac801441ae915c96d6d309ef5d5cb8b70766dc4a99eaf64
+Size: 5154312
+Filename: gui/fonts-dejavu/fonts-dejavu_2.37-1_mips32el.ipk
+Description: fonts-dejavu (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: freetype
+Version: 2.14.3-1
+Depends: bcm7429-core, libpng, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 4d41b9fce4f1cdfb94ecc334e8280dc2
+SHA256sum: 03334aeaf19be56ff7aff3c10d73c9f162b76c94f3b20d6016d124e600fdfbc7
+Size: 387210
+Filename: libs/freetype/freetype_2.14.3-1_mips32el.ipk
+Description: freetype (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: frp
+Version: 0.62.1-1
+Depends: bcm7429-core
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 661cdacd5483481e43406bd3471918c5
+SHA256sum: 9be523e823ff04fa1386e04311df50b8e7019fd0078d489bcff3e5c1c8831071
+Size: 11434728
+Filename: net/frp/frp_0.62.1-1_mips32el.ipk
+Description: Fast reverse proxy (frpc client & frps server, static mipsle)
+Priority: optional
+
+Package: gdk-pixbuf
+Version: 2.42.12-1
+Depends: bcm7429-core, libglib2, libjpeg, libpng
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 25fd90b8b1561782566eec9bb1773372
+SHA256sum: d3ed7f11b61dc201d1ebfa4ea59cc9d58cf07e26b08a7b774770792f521eb513
+Size: 99844
+Filename: libs/gdk-pixbuf/gdk-pixbuf_2.42.12-1_mips32el.ipk
+Description: gdk-pixbuf (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: glmark2
+Version: 2023.01-1
+Depends: bcm7429-core, eudev, libdrm, libjpeg, libpng, libx11, mesa3d, wayland
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 0dbed041e777038f1f05f277cce32027
+SHA256sum: 377930c5d245c6c25de21a33aa6f4489e143d522ac2c0b942c761e458915746e
+Size: 9661312
+Filename: gui/glmark2/glmark2_2023.01-1_mips32el.ipk
+Description: glmark2 (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: gpicview
+Version: 0.3.1-1
+Depends: adwaita-icon-theme, at-spi2-core, bcm7429-core, cairo, fonts-dejavu, gdk-pixbuf, harfbuzz, hicolor-icon-theme, libglib2, libgtk3, libjpeg, libx11, libxau, libxcb, libxdmcp, pango
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 69041f9fff42d8c07bcaa80fcd46a5e6
+SHA256sum: 6a211bbf81c1b75e296b798d6447646f2cc683913d43c95b7925d477bfc6009a
+Size: 60396
+Filename: gui/gpicview/gpicview_0.3.1-1_mips32el.ipk
+Description: gpicview (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: gumbo-parser
+Version: 0.13.2-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: fb59436e3b931e82388cd91fa9a49b40
+SHA256sum: b4dcbb9450508237c10feb73be154a1bae6a0ee526480c903cdb84cd5a67505d
+Size: 137216
+Filename: libs/gumbo-parser/gumbo-parser_0.13.2-1_mips32el.ipk
+Description: gumbo-parser (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: harfbuzz
+Version: 12.3.2-1
+Depends: bcm7429-core, cairo, freetype, libglib2
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 8653a4604d506ca0d0d1ef389bf49be2
+SHA256sum: b388e2c236de0464550503bfd351695983b5f9153d38fa9f1bfcee94aaa84b43
+Size: 1582490
+Filename: libs/harfbuzz/harfbuzz_12.3.2-1_mips32el.ipk
+Description: harfbuzz (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: hicolor-icon-theme
+Version: 0.18-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 244c5e1cb6ea58604faf339a21c3dee0
+SHA256sum: 03d9fb1436e2deeacb04313c4b42debb814102c505828dc72633d70f8b58c6d5
+Size: 6748
+Filename: gui/hicolor-icon-theme/hicolor-icon-theme_0.18-1_mips32el.ipk
+Description: hicolor-icon-theme (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: htop
+Version: 3.4.1-1
+Depends: bcm7429-core, ncurses
+Section: utils
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: d4b0341e2a210d3d4689bb378edbab14
+SHA256sum: b41b5329d6e727d29553188a55ed7037ef04531729d3b37e3af9a3e1170bc2da
+Size: 153560
+Filename: system/htop/htop_3.4.1-1_mips32el.ipk
+Description: Interactive process viewer
+Priority: optional
+
+Package: imlib2
+Version: 1.12.5-1
+Depends: bcm7429-core, freetype, libjpeg, libpng, libx11, libxau, libxcb, libxdmcp, libxext, xz, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: d22a8b3e78fa365d30a2bf45fa778e2f
+SHA256sum: ce502f2737bb11cf40738657a24283dc2384fbe1f3a70f5ae6a83b803df0e35b
+Size: 612076
+Filename: libs/imlib2/imlib2_1.12.5-1_mips32el.ipk
+Description: imlib2 (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: iptables
+Version: 1.8.11-1
+Depends: bcm7429-core, libmnl, libnftnl
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 6e9fe32d488fc4ed730d0f31df12fbb0
+SHA256sum: d3f6339b1d80b269abf3ff62ab8ff07942386f83c5e80aca5687334b65839450
+Size: 553904
+Filename: net/iptables/iptables_1.8.11-1_mips32el.ipk
+Description: Linux IPv4/IPv6 packet filtering and NAT userspace tools (legacy + nft)
+Priority: optional
+
+Package: iw
+Version: 6.9-1
+Depends: bcm7429-core, libnl
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: e13132f930ed2240368d1e220e852094
+SHA256sum: 5159fff61dcdff170706289e76f86e7bc3a7eef16d54b658590b1d94a89561b9
+Size: 114062
+Filename: net/iw/iw_6.9-1_mips32el.ipk
+Description: nl80211 based CLI configuration utility for wireless devices
+Priority: optional
+
+Package: jbig2dec
+Version: 0.20-1
+Depends: bcm7429-core, libpng, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: b64518f2de7ed89538d6c9ce0af6a624
+SHA256sum: 54c5f401051ab07d5d382e53636ca2b60bd8d20bf4b684380b015c46db22e15e
+Size: 62268
+Filename: libs/jbig2dec/jbig2dec_0.20-1_mips32el.ipk
+Description: jbig2dec (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: keybinder3
+Version: 0.3.2-1
+Depends: at-spi2-core, bcm7429-core, cairo, gdk-pixbuf, harfbuzz, libglib2, libgtk3, libx11, libxext, libxrender, pango
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 1bb5e61ac6b13e84e60ec78bb2d358a0
+SHA256sum: b502462564a02a008db0a937bdd1b48a94ebee0ededcc873e72abb1301abd0df
+Size: 5606
+Filename: libs/keybinder3/keybinder3_0.3.2-1_mips32el.ipk
+Description: keybinder3 (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: kmod
+Version: 33-1
+Depends: bcm7429-core, openssl, xz, zlib, zstd
+Section: system
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 81b34dfa99b9370e8693e74e782a9b6e
+SHA256sum: 3a7bd81f98ad6dc3a9f0fd9729b6dff044eba6a001f6dc5784c1ba1311f74559
+Size: 50934
+Filename: system/kmod/kmod_33-1_mips32el.ipk
+Description: kmod (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: lcms2
+Version: 2.19-1
+Depends: bcm7429-core, libjpeg
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 27670dd129d75f352d5a026d0452c0b8
+SHA256sum: d573e90365be8ee360367a3f4711ee09444b44d025d84d79a14b9007cb97baa2
+Size: 220810
+Filename: libs/lcms2/lcms2_2.19-1_mips32el.ipk
+Description: lcms2 (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libdrm
+Version: 2.4.131-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 3d674f3438474750e15ffc2d4aae7fbd
+SHA256sum: 76a0d64945840502f074922ef219ba61276fe87c8667145381847527fb4c52f0
+Size: 35496
+Filename: libs/libdrm/libdrm_2.4.131-1_mips32el.ipk
+Description: libdrm (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libepoxy
+Version: 1.5.10-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 0cd9391f42160abdb4bdcd1d0395c429
+SHA256sum: 6b62ae2f1dfa5835f2d7dc33683c35a72b454c5b7e928ef6f41e221a23909745
+Size: 217274
+Filename: libs/libepoxy/libepoxy_1.5.10-1_mips32el.ipk
+Description: libepoxy (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libevdev
+Version: 1.13.5-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 62e97d434cb0a5473fcf45c53ac28b94
+SHA256sum: 88f5abd1b12bd7e638c66f4a107311aec193a4afb94103fecdbe970740936614
+Size: 44002
+Filename: libs/libevdev/libevdev_1.13.5-1_mips32el.ipk
+Description: libevdev (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libevent
+Version: 2.1.12-1
+Depends: bcm7429-core, openssl
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 3aaae191fbad90d997ab7b8c51fe4093
+SHA256sum: ad8e29df9aed09c729fb6cb7264ea2d88216f1f2d691ba86a221d9be79fa2667
+Size: 303966
+Filename: libs/libevent/libevent_2.1.12-1_mips32el.ipk
+Description: Asynchronous event notification library
+Priority: optional
+
+Package: libffi
+Version: 3.4.8-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 4d8d51954dac8c08e252441e86ee8296
+SHA256sum: be4623427da0629fe8c3cac264c1700aa4a7000562afde5ceed1bde8c06645bf
+Size: 17378
+Filename: libs/libffi/libffi_3.4.8-1_mips32el.ipk
+Description: Portable Foreign Function Interface library
+Priority: optional
+
+Package: libffmpeg6
+Version: 6.1.5-1
+Depends: alsa-lib, bcm7429-core, fontconfig, freetype, harfbuzz, libdrm, libfribidi, libxml2, openjpeg, openssl, xz, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 14d3948ff13b6d9553bac75d5859efa7
+SHA256sum: 7c31d575c9b1e1715348226e5d7418fffc516d714c755684d07a2f784c7d33b5
+Size: 10673652
+Filename: libs/libffmpeg6/libffmpeg6_6.1.5-1_mips32el.ipk
+Description: libffmpeg6 (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libfm-extra
+Version: 1.3.2-1
+Depends: bcm7429-core, libglib2
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: d7dcb79c9b185686d61fa236928eb33a
+SHA256sum: e27bb62ac877884b5062cdc6beae8ee17cf7f474d012d616409d4b73d5e6976d
+Size: 11634
+Filename: libs/libfm-extra/libfm-extra_1.3.2-1_mips32el.ipk
+Description: libfm-extra (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libfm
+Version: 1.3.2-1
+Depends: at-spi2-core, bcm7429-core, cairo, gdk-pixbuf, harfbuzz, libfm-extra, libglib2, libgtk3, menu-cache, pango
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: b6955fb1260e46432c8b1adfb0b586ab
+SHA256sum: 181edebf775b7ffc690286a5a477689ae84f9abe4b6aeffd0714083a06039a69
+Size: 350316
+Filename: libs/libfm/libfm_1.3.2-1_mips32el.ipk
+Description: libfm (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libfontenc
+Version: 1.1.8-1
+Depends: bcm7429-core, zlib
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 982090458d4c3a760418ba591c618a3b
+SHA256sum: 9feffa31fae6eae972f96b89788c43355177964ddade43d914b540ec10726c09
+Size: 11692
+Filename: gui/xorg/libfontenc/libfontenc_1.1.8-1_mips32el.ipk
+Description: libfontenc (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libfribidi
+Version: 1.0.16-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 317711f76e099e198ab601bfb1f3fce4
+SHA256sum: 29859c80edd29ada74b10c7a67a91171a3dc40abd37161e52c2d2644e8ee9430
+Size: 30104
+Filename: libs/libfribidi/libfribidi_1.0.16-1_mips32el.ipk
+Description: libfribidi (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libglew
+Version: 2.2.0-1
+Depends: bcm7429-core, libx11, mesa3d
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: c5b0b68d970918b95ac6b88e4294e809
+SHA256sum: cddb9e1f161af853d1ca41dfc2c8928fcbb991acf9f842279deb2f12a0f9cea1
+Size: 158364
+Filename: libs/libglew/libglew_2.2.0-1_mips32el.ipk
+Description: libglew (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libglib2
+Version: 2.86.5-1
+Depends: bcm7429-core, libffi, pcre2, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 8e9bf04cb2ba899f3ae58e3e5bf61008
+SHA256sum: ee907f60c140dc0bbf595b16509923f8deaa25128ab7a4f7ae1c6079057297b5
+Size: 1658600
+Filename: libs/libglib2/libglib2_2.86.5-1_mips32el.ipk
+Description: libglib2 (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libglu
+Version: 9.0.3-1
+Depends: bcm7429-core, mesa3d
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 43def0d9833ac44ada2fbfd10957f7ec
+SHA256sum: ec0f4d2b3b7ad98f167bf99d3195df82acc30f3e30ca189da65e7eddf40a36ad
+Size: 229526
+Filename: libs/libglu/libglu_9.0.3-1_mips32el.ipk
+Description: libglu (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libgtk3
+Version: 3.24.51-1
+Depends: at-spi2-core, bcm7429-core, cairo, fontconfig, fonts-dejavu, gdk-pixbuf, harfbuzz, hicolor-icon-theme, libepoxy, libfribidi, libglib2, libx11, libxcursor, libxdamage, libxext, libxfixes, libxi, libxinerama, libxkbcommon, libxrandr, pango, shared-mime-info, wayland
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 3629b26403866db9203f4cbe29e51c63
+SHA256sum: 5cc5652565243cfcb0f7f23db563e54b8cdb39bae0755dcc16ecd5f16ecd4866
+Size: 4802186
+Filename: libs/libgtk3/libgtk3_3.24.51-1_mips32el.ipk
+Description: libgtk3 (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libice
+Version: 1.1.2-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: c8d53e9ea577ebd806f7515bcca99f61
+SHA256sum: 0a58221a3eb2c21463d1bad68cf208e6c7e0ebc26cec2345d0c695bb97758d3e
+Size: 40196
+Filename: gui/xorg/libice/libice_1.1.2-1_mips32el.ipk
+Description: libice (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libjpeg
+Version: 9f-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 6648d39ef39ff504fdacfa29d4405100
+SHA256sum: 0ca4ee525bf1ebfd6c234de7496a7fd3d585b3ad23a11e1977070a391aa3ac2e
+Size: 123914
+Filename: libs/libjpeg/libjpeg_9f-1_mips32el.ipk
+Description: libjpeg (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libmnl
+Version: 1.0.5-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: afd38180f471d732bfb7e65f13a9fa57
+SHA256sum: 2df30bfbafce24afd1a40ec83b1abb993a7b5578a140d7ecffbcc291f65f641d
+Size: 7870
+Filename: libs/libmnl/libmnl_1.0.5-1_mips32el.ipk
+Description: Minimalistic user-space library oriented to Netlink developers
+Priority: optional
+
+Package: libnftnl
+Version: 1.2.9-1
+Depends: bcm7429-core, libmnl
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 5e83dda5b3ccd2daf404976361b26dd4
+SHA256sum: 0bb045f5f74048b3300a343d0a86d6d4814734f5f8c5d886b871e921462c002a
+Size: 61948
+Filename: libs/libnftnl/libnftnl_1.2.9-1_mips32el.ipk
+Description: Low-level netlink programming interface to the nf_tables subsystem
+Priority: optional
+
+Package: libnl
+Version: 3.11.0-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 64032f3734403735fdf838328784e687
+SHA256sum: 6d14103d3dee360909d06e428c6a03f630238c375889fed01b2cc58e9e28a5c2
+Size: 321370
+Filename: libs/libnl/libnl_3.11.0-1_mips32el.ipk
+Description: Netlink protocol library suite (libnl3)
+Priority: optional
+
+Package: libpciaccess
+Version: 0.18.1-1
+Depends: bcm7429-core, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 7f5484202c63d4971ffda6fbb214cc40
+SHA256sum: acf88aa91d10daf3db497cbde381e095fc0c8b73db30515f2f25f241052ac2f8
+Size: 15554
+Filename: libs/libpciaccess/libpciaccess_0.18.1-1_mips32el.ipk
+Description: libpciaccess (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libpng
+Version: 1.6.58-1
+Depends: bcm7429-core, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 3dd77a23f194836e1575194fb63d1080
+SHA256sum: 7fd86c784ca57c400d29ade8682642ff82ac491eb053b2dfba7f36a4c488ad66
+Size: 106228
+Filename: libs/libpng/libpng_1.6.58-1_mips32el.ipk
+Description: libpng (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libsm
+Version: 1.2.6-1
+Depends: bcm7429-core, libice
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 11483651c20b5cff1a2c955de1b73a6a
+SHA256sum: 1110c56ba9f6fe69b2657e2c8777a97c5ecafe55921bb33416eca8395059c006
+Size: 14264
+Filename: gui/xorg/libsm/libsm_1.2.6-1_mips32el.ipk
+Description: libsm (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libwnck3
+Version: 43.2-1
+Depends: at-spi2-core, bcm7429-core, cairo, gdk-pixbuf, libglib2, libgtk3, libx11, libxrender, libxres, pango
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: e7155b0a673fa8d575dfe3353e156e8e
+SHA256sum: 935686202ba85668aabcf1e052153d19d92e108603b74a570342bb2e21155d3f
+Size: 94262
+Filename: libs/libwnck3/libwnck3_43.2-1_mips32el.ipk
+Description: libwnck3 (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libx11
+Version: 1.8.12-1
+Depends: bcm7429-core, libxau, libxcb, libxdmcp
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: b5a70e0d5c546a60c5266e5cc2b7e169
+SHA256sum: e8e407e0fffa4ce8930d0b0ae01c65daf179b3a8c235fe12f1b3533b5ce7e590
+Size: 763776
+Filename: gui/xorg/libx11/libx11_1.8.12-1_mips32el.ipk
+Description: libx11 (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxau
+Version: 1.0.12-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: d68f57702983ada17006ea9099219f0c
+SHA256sum: 3a1d590685296d0b885e8c0748f0ec778a60c92dedd702bb70cb1a158b91cc48
+Size: 5064
+Filename: gui/xorg/libxau/libxau_1.0.12-1_mips32el.ipk
+Description: libxau (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxaw
+Version: 1.0.16-1
+Depends: bcm7429-core, libx11, libxext, libxmu, libxpm, libxt
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: deeae009189cd562751725417b49c3de
+SHA256sum: 05e190a077ed8715aad995713a158c2a451d0510d59e6e4901c13a0f266edbe7
+Size: 325232
+Filename: gui/xorg/libxaw/libxaw_1.0.16-1_mips32el.ipk
+Description: libxaw (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxcb
+Version: 1.17.0-1
+Depends: bcm7429-core, libxau, libxdmcp
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 299609493d20ce5291b44fa815b4b78a
+SHA256sum: cc6657be77ff1baa58befc40015f35102cc72243938a2aeef5a09c299cdf360b
+Size: 210600
+Filename: gui/xorg/libxcb/libxcb_1.17.0-1_mips32el.ipk
+Description: libxcb (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxcursor
+Version: 1.2.3-1
+Depends: bcm7429-core, libx11, libxfixes, libxrender
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: e2ab49240c96e52923654452aab39829
+SHA256sum: 434971a9719d40cde6e1499160b02875cbb8ff990554672b8a0a2345e38fc070
+Size: 19216
+Filename: gui/xorg/libxcursor/libxcursor_1.2.3-1_mips32el.ipk
+Description: libxcursor (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxcvt
+Version: 0.1.3-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 40a0cd22e8047c58e654e25f7eb259f8
+SHA256sum: a2e9b9940ba87b60bc7019952b1281a4d1ec698b6405d9e938c22049efff7147
+Size: 8488
+Filename: gui/xorg/libxcvt/libxcvt_0.1.3-1_mips32el.ipk
+Description: libxcvt (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxdamage
+Version: 1.1.6-1
+Depends: bcm7429-core, libx11, libxau, libxcb, libxdmcp, libxfixes
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: de1d5a2608a84152579da9b28577442f
+SHA256sum: 95b3355382f3e85cd5488dd6f6cd08dbb766ed5751b5a5dca92bd646b24a2628
+Size: 3986
+Filename: gui/xorg/libxdamage/libxdamage_1.1.6-1_mips32el.ipk
+Description: libxdamage (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxdmcp
+Version: 1.1.5-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 99160a4185120faffe4acc642162578b
+SHA256sum: bd2818d96d3f209b80514e46b9e3465a9bd857eb5eb788d687603fba74d6bef7
+Size: 8398
+Filename: gui/xorg/libxdmcp/libxdmcp_1.1.5-1_mips32el.ipk
+Description: libxdmcp (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxext
+Version: 1.3.6-1
+Depends: bcm7429-core, libx11, libxau, libxcb, libxdmcp
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 48045bd086c6573d2dc981c70a18f2b5
+SHA256sum: 25e6804f88da816b55ce68a74730bf6c8d61cea3c0f21bc52f7372f22d21dce3
+Size: 24350
+Filename: gui/xorg/libxext/libxext_1.3.6-1_mips32el.ipk
+Description: libxext (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxfixes
+Version: 6.0.2-1
+Depends: bcm7429-core, libx11, libxau, libxcb, libxdmcp
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 9e061020e6739ef9e8a72740c3a8ca36
+SHA256sum: d798666dfb59f437753b1ad92d30b358d3e10c245548aa3279fa022e53e9e024
+Size: 7494
+Filename: gui/xorg/libxfixes/libxfixes_6.0.2-1_mips32el.ipk
+Description: libxfixes (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxfont2
+Version: 2.0.7-1
+Depends: bcm7429-core, freetype, libfontenc, libpng, zlib
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 660fa3dfeb02dab57025a8ba6f020bd3
+SHA256sum: df0d095f6bdb6239b364259b1d6fe79faaa804e52607841909d57d8ef3c70c05
+Size: 119978
+Filename: gui/xorg/libxfont2/libxfont2_2.0.7-1_mips32el.ipk
+Description: libxfont2 (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxft
+Version: 2.3.9-1
+Depends: bcm7429-core, fontconfig, freetype, libx11, libxrender
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 74f921b4f7f72345ff0400327027e374
+SHA256sum: a00d9046d1a128cf6c57045b4db4742700cebf8d417d04d90b35f4b27df7bc02
+Size: 43072
+Filename: gui/xorg/libxft/libxft_2.3.9-1_mips32el.ipk
+Description: libxft (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxi
+Version: 1.8.2-1
+Depends: bcm7429-core, libx11, libxau, libxcb, libxdmcp, libxext
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 29330a1131579f241fb059d062186ac5
+SHA256sum: 45726a39057fd20d27bb07570f5d3d15a26033694bb7b1195f3bce57ce783e51
+Size: 28232
+Filename: gui/xorg/libxi/libxi_1.8.2-1_mips32el.ipk
+Description: libxi (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxinerama
+Version: 1.1.5-1
+Depends: bcm7429-core, libx11, libxau, libxcb, libxdmcp, libxext
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 321c0e23c6bbd3938f88f37b022c79b4
+SHA256sum: 8116b351521ca33a9ab7fe06eee279a38113144eb20819bcc82b833e97b3d21a
+Size: 3740
+Filename: gui/xorg/libxinerama/libxinerama_1.1.5-1_mips32el.ipk
+Description: libxinerama (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxkbcommon
+Version: 1.9.2-1
+Depends: bcm7429-core, libxcb
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 2ee6f09f95af3b20dbb40b5640f2e298
+SHA256sum: f1bff7907cebad322acacb4d4c216e5c8c11106efab3c2581833e22eb05851d6
+Size: 162724
+Filename: gui/xorg/libxkbcommon/libxkbcommon_1.9.2-1_mips32el.ipk
+Description: libxkbcommon (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxkbfile
+Version: 1.1.3-1
+Depends: bcm7429-core, libx11, libxau, libxcb, libxdmcp
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: de4da09d4c189d6ebea2263e11e37fb9
+SHA256sum: d9bed1037e7d217174dc6c1da7d68bc3ee6009207d12fdfadcea5382bbea685f
+Size: 69716
+Filename: gui/xorg/libxkbfile/libxkbfile_1.1.3-1_mips32el.ipk
+Description: libxkbfile (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxml2
+Version: 2.15.3-1
+Depends: bcm7429-core, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 74b5d777d92f4ace6b18a41a6005e439
+SHA256sum: 8263fb191eb63de7072ff9699442bf3ce94f17e6346c5ef6b1edaa7bb6399461
+Size: 582494
+Filename: libs/libxml2/libxml2_2.15.3-1_mips32el.ipk
+Description: XML C parser and toolkit
+Priority: optional
+
+Package: libxmu
+Version: 1.2.1-1
+Depends: bcm7429-core, libice, libsm, libx11, libxau, libxcb, libxdmcp, libxext, libxt
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: b6b4f8092ccccf250c9aa12f21fff7ed
+SHA256sum: 8196894fa902af316b9a117fafc157febd3159eb9b71d3f332d52da8192e2e79
+Size: 51778
+Filename: gui/xorg/libxmu/libxmu_1.2.1-1_mips32el.ipk
+Description: libxmu (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxpm
+Version: 3.5.19-1
+Depends: bcm7429-core, libice, libsm, libx11, libxau, libxcb, libxdmcp, libxext, libxt
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: db0eccfde814784f560bb22ac51942e6
+SHA256sum: 6d805c8d8851f22a84930d27fc041be1ccbf869537c8a36944bbef9c1e102ec6
+Size: 51130
+Filename: gui/xorg/libxpm/libxpm_3.5.19-1_mips32el.ipk
+Description: libxpm (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxrandr
+Version: 1.5.4-1
+Depends: bcm7429-core, libx11, libxau, libxcb, libxdmcp, libxext, libxrender
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 575016fdaecdf12992a204dd6980aa27
+SHA256sum: 96a867c46f9409ab93f27d30fdb31d0c9778ad67905e46563de7548e8d0dbf43
+Size: 15144
+Filename: gui/xorg/libxrandr/libxrandr_1.5.4-1_mips32el.ipk
+Description: libxrandr (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxrender
+Version: 0.9.12-1
+Depends: bcm7429-core, libx11, libxau, libxcb, libxdmcp
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: d3d332bfd8593e704fb44b7396ca6195
+SHA256sum: e98c5d5da12bb1842fced6b43a01b9320c0acf33c610456012ead975300c19af
+Size: 17002
+Filename: gui/xorg/libxrender/libxrender_0.9.12-1_mips32el.ipk
+Description: libxrender (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxres
+Version: 1.2.3-1
+Depends: bcm7429-core, libx11, libxau, libxcb, libxdmcp, libxext
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: a1828e99e947592a68f8f8454b478595
+SHA256sum: f769f8f0dddda531320773317f4f54bd4812b26e9468f9717016c97ce3cd6ffa
+Size: 4748
+Filename: gui/xorg/libxres/libxres_1.2.3-1_mips32el.ipk
+Description: libxres (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxshmfence
+Version: 1.3.3-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 443ec2f349fb2eb7278506fdf90042e3
+SHA256sum: dd314d26807195ad763e79eeef3814958ef74553b1cb31d8a2776c7e59d9b9c3
+Size: 3206
+Filename: gui/xorg/libxshmfence/libxshmfence_1.3.3-1_mips32el.ipk
+Description: libxshmfence (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxt
+Version: 1.3.1-1
+Depends: bcm7429-core, libice, libsm, libx11, libxau, libxcb, libxdmcp
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: c49bb1fd19e3f6160d4d00601eec2ebc
+SHA256sum: 74bd6ad361e087b266f4d751931ef70d93d2991de944a7d608d63fd81b8a5a55
+Size: 169320
+Filename: gui/xorg/libxt/libxt_1.3.1-1_mips32el.ipk
+Description: libxt (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxtst
+Version: 1.2.5-1
+Depends: bcm7429-core, libx11, libxau, libxcb, libxdmcp, libxext, libxi
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 6190e94287029b1692d960dbbacd3bec
+SHA256sum: a4ac60678a49f48083772450a7c86821ea828af366bf047066b811b031c14787
+Size: 9928
+Filename: gui/xorg/libxtst/libxtst_1.2.5-1_mips32el.ipk
+Description: libxtst (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: libxxf86vm
+Version: 1.1.6-1
+Depends: bcm7429-core, libx11, libxau, libxcb, libxdmcp, libxext
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: ffddf921445c5a95933d013e400a67ec
+SHA256sum: 1208c9a29b1fe1af6a6330ca9b3a1f2429f78c4fe103066d2f6159d11d143f03
+Size: 7120
+Filename: gui/xorg/libxxf86vm/libxxf86vm_1.1.6-1_mips32el.ipk
+Description: libxxf86vm (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: locales
+Version: 2.41-1
+Depends: bcm7429-core
+Provides: glibc-locales, locales-utf8
+Section: system
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 39690318a74ed40c2ae05fb40fec875f
+SHA256sum: bbf12e24c2c3cd1b017473502be738dcc5beb4f524d530f528efee5d6bab26b8
+Size: 12267930
+Filename: system/locales/locales_2.41-1_mips32el.ipk
+Description: GNU libc locales, full i18n data, locale-gen, iconv/gconv modules, and precompiled UTF-8 locales
+Priority: optional
+
+Package: lxappearance
+Version: 0.6.4-1
+Depends: adwaita-icon-theme, at-spi2-core, bcm7429-core, cairo, dbus, fonts-dejavu, gdk-pixbuf, harfbuzz, hicolor-icon-theme, libglib2, libgtk3, libx11, pango
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 6e2c68d5168d5a3ee3b03fffa7a9cd36
+SHA256sum: e640f58489bbb6cf9c73b51e6d68da012a1e80743f70ee4b5b7f7c482d296638
+Size: 28832
+Filename: gui/lxappearance/lxappearance_0.6.4-1_mips32el.ipk
+Description: lxappearance (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: lxmenu-data
+Version: 0.1.7-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 9af714825408c908c35082fd966b37c1
+SHA256sum: 53af6d08c8caeac3cd13b101f23fb83af4b5d683f357a1866b98d5da32c39dc7
+Size: 20396
+Filename: gui/lxmenu-data/lxmenu-data_0.1.7-1_mips32el.ipk
+Description: lxmenu-data (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: lxpanel
+Version: 0.11.1-1
+Depends: adwaita-icon-theme, alsa-lib, at-spi2-core, bcm7429-core, cairo, fonts-dejavu, gdk-pixbuf, harfbuzz, hicolor-icon-theme, keybinder3, libfm, libglib2, libgtk3, libwnck3, libx11, libxau, libxcb, libxdmcp, libxext, libxrender, lxmenu-data, menu-cache, pango
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 02caf4cdd69fd2f1c8413d78960c7545
+SHA256sum: 3d672bb9c874231b7ca436f6569df3c3d6321b7f3ac82558b9b53dcc201e2890
+Size: 899742
+Filename: gui/lxpanel/lxpanel_0.11.1-1_mips32el.ipk
+Description: lxpanel (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: lxpanel
+Version: 0.11.1-2
+Depends: adwaita-icon-theme, alsa-lib, at-spi2-core, bcm7429-core, cairo, fonts-dejavu, gdk-pixbuf, harfbuzz, hicolor-icon-theme, keybinder3, libfm, libglib2, libgtk3, libwnck3, libx11, libxau, libxcb, libxdmcp, libxext, libxrender, lxmenu-data, menu-cache, pango
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: bc309e0d3b9e093c27ddc3a1c959b2f6
+SHA256sum: 48fd5009fc95ff68469834b65303f235c1813b5a36b0280f1480c0f08e5300f7
+Size: 899878
+Filename: gui/lxpanel/lxpanel_0.11.1-2_mips32el.ipk
+Description: lxpanel (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: lxtask
+Version: 0.1.12-1
+Depends: adwaita-icon-theme, at-spi2-core, bcm7429-core, cairo, fonts-dejavu, gdk-pixbuf, harfbuzz, hicolor-icon-theme, libglib2, libgtk3, pango
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: c128929161b2792c8da0d4bcd7fd76e8
+SHA256sum: a7b7f82e07816834b9f552463c5b78aa48ced500f6173aadea2a6f6cec0be567
+Size: 23676
+Filename: gui/lxtask/lxtask_0.1.12-1_mips32el.ipk
+Description: lxtask (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: lxterminal
+Version: 0.4.1-1
+Depends: adwaita-icon-theme, at-spi2-core, bcm7429-core, cairo, fonts-dejavu, gdk-pixbuf, harfbuzz, hicolor-icon-theme, libglib2, libgtk3, libx11, pango, vte
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: a572e9b91f7a1765c7de6096ff9f98fc
+SHA256sum: 89aae10a60c37ffab73a9e918bde7c68527b6b12ff9d1638e957059039eb227b
+Size: 41056
+Filename: gui/lxterminal/lxterminal_0.4.1-1_mips32el.ipk
+Description: lxterminal (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: mcookie
+Version: 1.0-1
+Depends: bcm7429-core
+Section: system
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 5ce99c812d2266ed7d3c1c854d9122ac
+SHA256sum: 0ee5a0dbee1c9119996ac7caa4f63d3a256940775da8e62ee6cb2292138a1576
+Size: 6064
+Filename: system/mcookie/mcookie_1.0-1_mips32el.ipk
+Description: mcookie (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: menu-cache
+Version: 1.1.0-1
+Depends: bcm7429-core, libfm-extra, libglib2
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 547787aa8406b51c5a6f2598a76a0066
+SHA256sum: 03cff7c763f36837eecaaaefd2956fc2dbc62a66967c44c424a77dba608d339f
+Size: 45274
+Filename: libs/menu-cache/menu-cache_1.1.0-1_mips32el.ipk
+Description: menu-cache (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: mesa3d-demos
+Version: 9.0.0-1
+Depends: bcm7429-core, libdrm, libx11, libxext, mesa3d
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 9a0cf99d1d5b66530dc25967e1bc5ddc
+SHA256sum: c39b4767313b32935b896c26cd95439f64c39c85a498b5aaeebdd3ea045cf7d3
+Size: 1746284
+Filename: gui/mesa3d-demos/mesa3d-demos_9.0.0-1_mips32el.ipk
+Description: mesa3d-demos (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: mesa3d
+Version: 26.0.1-1
+Depends: bcm7429-core, expat, libdrm, libx11, libxcb, libxext, libxshmfence, libxxf86vm, wayland, zlib, zstd
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 3cfe75e70ea95538d1c0437aeee28324
+SHA256sum: 51cebc119bd459d9cbeb918001008b9927bf0be3ef2cd6be86dd21c2b077d914
+Size: 4243766
+Filename: libs/mesa3d/mesa3d_26.0.1-1_mips32el.ipk
+Description: mesa3d (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: mtdev
+Version: 1.1.7-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 7fbd5e61785b5d5677b2414fb008c9a9
+SHA256sum: c6c0c5508ecd1e56438a38336116fe66eda06a913f91c22caffb86b582e21086
+Size: 13672
+Filename: libs/mtdev/mtdev_1.1.7-1_mips32el.ipk
+Description: mtdev (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: mupdf
+Version: 1.23.9-1
+Depends: bcm7429-core, fonts-dejavu, freetype, gumbo-parser, harfbuzz, jbig2dec, libjpeg, libx11, libxext, openjpeg, openssl, zlib
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: f845a72dbafe504dacbc7d4d7d760805
+SHA256sum: 6be03d99b5c337f7d8eccca54e50745eb1c4dd82c3bffee7114a5dbc02ae490c
+Size: 33813752
+Filename: gui/mupdf/mupdf_1.23.9-1_mips32el.ipk
+Description: mupdf (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: nano
+Version: 8.3-1
+Depends: bcm7429-core, ncurses
+Section: editors
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 8ea3a0bbfe8cd329d0ed4ef9e428b711
+SHA256sum: 251d4d4011af3671f3add49fb51123c57a95588d424316e9b3025bec534a92bc
+Size: 228818
+Filename: system/nano/nano_8.3-1_mips32el.ipk
+Description: Small, friendly text editor
+Priority: optional
+
+Package: nc
+Version: 7.95-1
+Depends: bcm7429-core, openssl, zlib
+Provides: ncat, netcat
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 7c09a88095d6e7ac1d6057809ac8c95b
+SHA256sum: 70974db54513a244ab0d800046bbd189ee3eb9921fc2d2648a485b375db71b43
+Size: 97016
+Filename: net/nc/nc_7.95-1_mips32el.ipk
+Description: Nmap Ncat feature-rich netcat (TLS, UDP, -k, -e; cleanly overrides BusyBox nc)
+Priority: optional
+
+Package: ncurses
+Version: 6.5-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: f90e895d23a6ddc94fdfaa86ceabfd6b
+SHA256sum: 239a34b9c4fe7bda00a4705ac229eb171f5c27c1c7d67ad29a1caf6db23cc3e9
+Size: 758828
+Filename: libs/ncurses/ncurses_6.5-1_mips32el.ipk
+Description: System V Release 4.0 curses emulation library (wide-char)
+Priority: optional
+
+Package: neofetch
+Version: 7.1.0-1
+Depends: bcm7429-core, bash
+Section: utils
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: d9a7f46126a1f1d580d65a7128fb4e26
+SHA256sum: ee28223ebd6c1daec8a777ae4afa136784214cdefdd5b8e1a2cf8d24763cae9d
+Size: 87924
+Filename: system/neofetch/neofetch_7.1.0-1_mips32el.ipk
+Description: Command-line system information tool written in Bash
+Priority: optional
+
+Package: nftables
+Version: 1.1.3-1
+Depends: bcm7429-core, libmnl, libnftnl
+Provides: nft
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 1508e827d8790f435efaa9caeb24d0b2
+SHA256sum: c49b190e999b4f34689646c133fcae3d91889d3e279b910b8d0172728124a036
+Size: 356984
+Filename: net/nftables/nftables_1.1.3-1_mips32el.ipk
+Description: Netfilter nftables packet filtering and NAT userspace CLI (nft)
+Priority: optional
+
+Package: nginx
+Version: 1.30.2-1
+Depends: bcm7429-core, openssl, zlib, pcre2
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 820bbaefd5126f562b5a5ea68185156b
+SHA256sum: 6d7879240978ce673886b4b263d5091f51687fdbfb35dbc7d7dd5048b6847a53
+Size: 582350
+Filename: net/nginx/nginx_1.30.2-1_mips32el.ipk
+Description: High-performance HTTP server, reverse proxy, and FastCGI gateway
+Priority: optional
+
+Package: openbox
+Version: 3.6.1-1
+Depends: bcm7429-core, fontconfig, fonts-dejavu, freetype, harfbuzz, imlib2, libglib2, libice, libpng, libsm, libx11, libxau, libxcb, libxcursor, libxdmcp, libxext, libxfixes, libxft, libxinerama, libxml2, libxrandr, libxrender, pango, zlib
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 8615cf100adfb53892fb0a2949f6ae99
+SHA256sum: 7c32669060c6c2741699a47162030fb2121866e39302fe482d160dd0ee2cfc5f
+Size: 268170
+Filename: gui/openbox/openbox_3.6.1-1_mips32el.ipk
+Description: openbox (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: openjpeg
+Version: 2.5.4-1
+Depends: bcm7429-core, lcms2, libpng, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: c877ea160fc6e745e32726d482e3eed5
+SHA256sum: e9184a456bb8d7ff4a96f51497e15eb4bd710f1e0a3e80f804efd71bef4ad392
+Size: 328990
+Filename: libs/openjpeg/openjpeg_2.5.4-1_mips32el.ipk
+Description: openjpeg (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: pango
+Version: 1.56.4-1
+Depends: bcm7429-core, cairo, fontconfig, freetype, harfbuzz, libfribidi, libglib2, libx11, libxft, libxrender
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 1807fb8f89e185f89b2f5e900ad8510f
+SHA256sum: 0537951c6835991df645c517d903406273ec605a79f2be125ce13aff6dd0be89
+Size: 301442
+Filename: libs/pango/pango_1.56.4-1_mips32el.ipk
+Description: pango (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: pcmanfm
+Version: 1.3.2-1
+Depends: adwaita-icon-theme, at-spi2-core, bcm7429-core, cairo, dbus, fonts-dejavu, gdk-pixbuf, harfbuzz, hicolor-icon-theme, libfm, libglib2, libgtk3, libx11, pango, shared-mime-info
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 7339553c7baf0f66123c676e2f59f0a5
+SHA256sum: e5bae761de8d5a34b97fb3715ab6b9714c7330659bd2714d0eeef6779f2820ee
+Size: 108904
+Filename: gui/pcmanfm/pcmanfm_1.3.2-1_mips32el.ipk
+Description: pcmanfm (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: pcre2
+Version: 10.45-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 17761ba53eb73ace3ac70f4ca1afa899
+SHA256sum: 853df2632a55ff0d05c925dffd3c047af20c57f7b5b5e8cea3540e17e22c4fb5
+Size: 567496
+Filename: libs/pcre2/pcre2_10.45-1_mips32el.ipk
+Description: Perl Compatible Regular Expressions library (v2)
+Priority: optional
+
+Package: php
+Version: 8.4.7-1
+Depends: bcm7429-core, openssl, zlib, libcurl, pcre2, sqlite3, libxml2
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 44d34149874488b52364d860945a73d9
+SHA256sum: d322c37920ecea3f186fb1df6d12d9c723beeba1e820b64e5acb591bf5aad7fc
+Size: 14112816
+Filename: net/php/php_8.4.7-1_mips32el.ipk
+Description: PHP 8.4 scripting language (CLI, FPM, CGI with OpenSSL, cURL, SQLite3, XML)
+Priority: optional
+
+Package: pixman
+Version: 0.46.4-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 5742185e3168a31536885a9944e39fa7
+SHA256sum: 8cc9e860e0d6f817c41628a255e1bb2c670a092021f6f611ed7dec6d6ddb5084
+Size: 215968
+Filename: libs/pixman/pixman_0.46.4-1_mips32el.ipk
+Description: pixman (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: python3
+Version: 3.12.10-1
+Depends: bcm7429-core, openssl, zlib, xz, ncurses, sqlite3, bzip2, libffi, expat
+Provides: python, pip, python3-pip
+Section: system
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: f47ec3de91e7ef8f108d6871d1751ca7
+SHA256sum: 2ade39c8ae39d3577901c054b3c526c013d226cdb93cd2d727bea9add69f01f1
+Size: 17098802
+Filename: system/python3/python3_3.12.10-1_mips32el.ipk
+Description: Python 3.12 programming language with bundled pip
+Priority: optional
+
+Package: python3
+Version: 3.14.11-1
+Depends: bcm7429-core, openssl, zlib, xz, zstd, ncurses, sqlite3, bzip2, libffi, expat
+Provides: python, pip, python3-pip
+Section: system
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 188cfa40a81b19529cf8526085e743c0
+SHA256sum: 69035c927f439d9375352fc60e20efe64a0ea454fcd2c2b73d269fb942d82aa2
+Size: 18505130
+Filename: system/python3/python3_3.14.11-1_mips32el.ipk
+Description: Python 3.14 programming language with bundled pip
+Priority: optional
+
+Package: qt5base
+Version: 2b9835f5c9bcfe3105b60a8dd33c1db7d8611378-1
+Depends: at-spi2-core, bcm7429-core, cairo, eudev, fontconfig, fonts-dejavu, freetype, gdk-pixbuf, harfbuzz, libglib2, libgtk3, libice, libjpeg, libpng, libsm, libx11, libxcb, libxext, libxkbcommon, mtdev, pango, pcre2, xcb-util-image, xcb-util-keysyms, xcb-util-renderutil, xcb-util-wm, xkeyboard-config, zlib, zstd
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: f8c91817635abc45dd1495c910f4ad80
+SHA256sum: 7a7571e1dfbdbe6fe32a63d1be4e7eb78a1164e2b2e2bc191c2b8d5e8f6cac3c
+Size: 9972234
+Filename: libs/qt5base/qt5base_2b9835f5c9bcfe3105b60a8dd33c1db7d8611378-1_mips32el.ipk
+Description: qt5base (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: qt5svg
+Version: 690128b2b8fb6d6fbdc43b2b2633f0f1de3f0638-1
+Depends: bcm7429-core, qt5base, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 7bdefa656075e56175e70ad723ed64ce
+SHA256sum: 1185510a425f122895d63b9286d2c10acaaf7b03d13c83a3b6b745f9e4a93220
+Size: 159024
+Filename: libs/qt5svg/qt5svg_690128b2b8fb6d6fbdc43b2b2633f0f1de3f0638-1_mips32el.ipk
+Description: qt5svg (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: qt5x11extras
+Version: 6c3605fcb3b34e55951f597e06c135d97dfa6cd7-1
+Depends: bcm7429-core, qt5base
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: a459c36305f2191777edcbc371d6e86e
+SHA256sum: 4eb8f4f906de9305e79eef52adca5f54608c2ef6a38b5a5f4a36fb48300b6853
+Size: 6302
+Filename: libs/qt5x11extras/qt5x11extras_6c3605fcb3b34e55951f597e06c135d97dfa6cd7-1_mips32el.ipk
+Description: qt5x11extras (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: shared-mime-info
+Version: 1.12-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: a3d0887ec3ad4445b38b8d662edc2112
+SHA256sum: 780d920f089c06af9ab39dbf44394d22ba5055fc80531fbd8538975a2239e7b4
+Size: 41680
+Filename: gui/shared-mime-info/shared-mime-info_1.12-1_mips32el.ipk
+Description: shared-mime-info (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: sqlite3
+Version: 3.51.3-1
+Depends: bcm7429-core, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 588d842feb0785ebd858b26f0983ac5d
+SHA256sum: ab0cd75d0e0fa863190494c3621f6154e1d5bd29e5e2890fdd1ba1dc8a2a95d2
+Size: 1911870
+Filename: libs/sqlite3/sqlite3_3.51.3-1_mips32el.ipk
+Description: SQLite 3 embedded SQL database library and CLI
+Priority: optional
+
+Package: strace
+Version: 6.13-1
+Depends: bcm7429-core
+Section: devel
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 8c6867b8002c30e1126fc21718856d8f
+SHA256sum: fc4c19208ee48c1eadd88e7e97307687a47d1ce83d22b0632037fb9f7e3aec72
+Size: 451402
+Filename: system/strace/strace_6.13-1_mips32el.ipk
+Description: Linux diagnostic, debugging and instructional syscall tracer
+Priority: optional
+
+Package: tmux
+Version: 3.5a-1
+Depends: bcm7429-core, libevent, ncurses
+Section: utils
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: c3def4fff8957d3be03b975f7766856c
+SHA256sum: 3a1f4db390ba80b6cb28eb2232c1ed36cd2f8e0630cb3d9dfca20c99cc61d957
+Size: 463310
+Filename: system/tmux/tmux_3.5a-1_mips32el.ipk
+Description: Terminal multiplexer
+Priority: optional
+
+Package: tmux
+Version: 3.5a-2
+Depends: bcm7429-core, libevent, ncurses, locales
+Section: utils
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 91bd0b97651fde61e111905cdc135714
+SHA256sum: 7c47ea40a62825325aeef9509b888ece5ad261f5bac8bba41bd45180b16aae51
+Size: 463316
+Filename: system/tmux/tmux_3.5a-2_mips32el.ipk
+Description: Terminal multiplexer
+Priority: optional
+
+Package: tree
+Version: 2.2.1-1
+Depends: bcm7429-core
+Section: utils
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: fc76a77fee16064aa067e3a43ec59c7b
+SHA256sum: a79412c7d768703de474581734236f1210ec64e105efb6f45a0177cae1da77c8
+Size: 40280
+Filename: system/tree/tree_2.2.1-1_mips32el.ipk
+Description: Recursive directory listing command
+Priority: optional
+
+Package: util-linux-libs
+Version: 2.41.4-1
+Depends: bcm7429-core
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 6dec0b46db7d8563f68bc56f056c3f26
+SHA256sum: 926d5447bccc6f1355c0b58b91d7e5585b614e4ef28f9a870ba6abd6c62b6d49
+Size: 540
+Filename: libs/util-linux-libs/util-linux-libs_2.41.4-1_mips32el.ipk
+Description: util-linux-libs (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: util-linux
+Version: 2.41.4-1
+Depends: bcm7429-core
+Section: system
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 736d4fef029cc5f581a8246c96b44afc
+SHA256sum: b5e02c2c3f29d442bfdb905e89fcde1e6c5423c6430802d818a8d8320e410580
+Size: 184354
+Filename: system/util-linux/util-linux_2.41.4-1_mips32el.ipk
+Description: util-linux (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: vim
+Version: 9.1.1000-1
+Depends: bcm7429-core, ncurses
+Section: editors
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 57aedc5fdce89d0f3f32137cdd252b0a
+SHA256sum: 8343fc03e52e458fc964f2656011995b2df0ae20aa6e718f67550de4cbf4a477
+Size: 10594064
+Filename: system/vim/vim_9.1.1000-1_mips32el.ipk
+Description: Vi IMproved text editor
+Priority: optional
+
+Package: vlc
+Version: 3.0.23-1
+Depends: alsa-lib, bcm7429-core, dbus, eudev, fontconfig, fonts-dejavu, freetype, harfbuzz, libffmpeg6, libfribidi, libice, libpng, libsm, libx11, libxau, libxcb, libxdmcp, libxext, libxinerama, libxml2, libxpm, mesa3d, ncurses, qt5base, qt5svg, qt5x11extras, xcb-util-keysyms, zlib
+Section: media
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: e0691b7316a5a2c25b95af7bad3eb52c
+SHA256sum: fbe1acb173a2f6222b23d631f62841107002e7a288addc5ff9ed5a449d36ee85
+Size: 6811954
+Filename: media/vlc/vlc_3.0.23-1_mips32el.ipk
+Description: vlc (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: vlc
+Version: 3.0.23-2
+Depends: alsa-lib, bcm7429-core, dbus, eudev, fontconfig, fonts-dejavu, freetype, harfbuzz, libffmpeg6, libfribidi, libice, libpng, libsm, libx11, libxau, libxcb, libxdmcp, libxext, libxinerama, libxml2, libxpm, mesa3d, ncurses, qt5base, qt5svg, qt5x11extras, xcb-util-keysyms, zlib
+Section: media
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 9988126d06812fa4e08acabbc6bd484a
+SHA256sum: 1d8d7c43c39dd1a0cd8aff8606e90ac6c42a4555880198613db7a9ea6e6caf39
+Size: 6810850
+Filename: media/vlc/vlc_3.0.23-2_mips32el.ipk
+Description: vlc (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: vlc
+Version: 3.0.23-3
+Depends: alsa-lib, bcm7429-core, dbus, eudev, fontconfig, fonts-dejavu, freetype, harfbuzz, libffmpeg6, libfribidi, libice, libpng, libsm, libx11, libxau, libxcb, libxdmcp, libxext, libxinerama, libxml2, libxpm, mesa3d, ncurses, qt5base, qt5svg, qt5x11extras, wayland, xcb-util-keysyms, zlib
+Section: media
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 9947edafb477857733347f1f5f7fec8d
+SHA256sum: afbed9b9bb9ad9ea60f0c9156a83b146e1b644f5c509378256416a81bd67daa5
+Size: 6868202
+Filename: media/vlc/vlc_3.0.23-3_mips32el.ipk
+Description: vlc (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: vnstat
+Version: 2.13-1
+Depends: bcm7429-core, sqlite3
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: e1ad33a91b35d217db7f8a99c1f8bffc
+SHA256sum: 0032718292daad47fec4be9c217048197e570112ca2d5fd5f67e5d180e40abb8
+Size: 134004
+Filename: net/vnstat/vnstat_2.13-1_mips32el.ipk
+Description: Console-based network traffic monitor (vnstat + vnstatd with SQLite backend)
+Priority: optional
+
+Package: vte
+Version: 0.66.2-1
+Depends: at-spi2-core, bcm7429-core, cairo, gdk-pixbuf, libfribidi, libglib2, libgtk3, pango, pcre2, zlib
+Section: libs
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 9ed0f0c8cd659df71051f34708705f80
+SHA256sum: 14e7df7f2551b771828b416aea569361dddd431732df3a4852a6a2fd6f68edb4
+Size: 278330
+Filename: libs/vte/vte_0.66.2-1_mips32el.ipk
+Description: vte (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: wayland
+Version: 1.24.0-1
+Depends: bcm7429-core, expat, libffi, libxml2
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 53d9693a787eebe53a9721b124fb6eda
+SHA256sum: 4dfa7e8d29fb93f71b168218606879109041c4ded9f88f2c608ac9bcfa86fed8
+Size: 89142
+Filename: other/wayland/wayland_1.24.0-1_mips32el.ipk
+Description: wayland (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: wget
+Version: 1.25.0-1
+Depends: bcm7429-core, openssl, zlib, pcre2
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: fd028d83ffad9c82ac9a535b9db40ad1
+SHA256sum: 760eb621278a43832c77d9c8c8eaa596374fb7290d7609f9b6d8f1e99f357d38
+Size: 293122
+Filename: net/wget/wget_1.25.0-1_mips32el.ipk
+Description: GNU Wget network file retriever (HTTPS via OpenSSL)
+Priority: optional
+
+Package: wireless-regdb
+Version: 2025.02.20-1
+Depends: bcm7429-core
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 30a2d3ec5d45d10f1e17e8c81c6b5535
+SHA256sum: 800f1c64bf6b01cfcd8c6b418998b4711a13042f2aab2c3a2a78973bbac72e95
+Size: 4304
+Filename: net/wireless-regdb/wireless-regdb_2025.02.20-1_mips32el.ipk
+Description: Central Regulatory Domain Database for Linux cfg80211
+Priority: optional
+
+Package: wpa-supplicant
+Version: 2.11-1
+Depends: bcm7429-core, libnl, openssl
+Section: net
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: da225faaf176cc0d3d8dc36346aef2e3
+SHA256sum: 52485a1f4232a8d4c99175b64723ad41e4270b8e1a46bd4e8ddb0f4c4feccdd2
+Size: 591518
+Filename: net/wpa-supplicant/wpa-supplicant_2.11-1_mips32el.ipk
+Description: WPA/WPA2/WPA3 Wi-Fi supplicant (nl80211 + OpenSSL)
+Priority: optional
+
+Package: xauth
+Version: 1.1.5-1
+Depends: bcm7429-core, libx11, libxau, libxext, libxmu
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 0123dfae0241de80f191a1776771ea9e
+SHA256sum: e3bb791d2403147c3ab8da424957be0b9cfd7da8a0c1fe51d133016a0d346c2b
+Size: 19360
+Filename: gui/xorg/xauth/xauth_1.1.5-1_mips32el.ipk
+Description: xauth (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xcb-proto
+Version: 1.17.0-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: e16ab82230c6542ff553fa1e75e83986
+SHA256sum: 0aa048f09eb8f785b29c4bf93e745746461b87470d5d65907a4737f1516f375b
+Size: 201006
+Filename: gui/xorg/xcb-proto/xcb-proto_1.17.0-1_mips32el.ipk
+Description: xcb-proto (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xcb-util-image
+Version: 0.4.1-1
+Depends: bcm7429-core, libxau, libxcb, libxdmcp, xcb-util
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 21c968d66b7ccc024ee0d53d72d20c35
+SHA256sum: 6b9be641435629a46adcaf95dcf33d7df09b4a03bdcaac2159db2e747e02d464
+Size: 7566
+Filename: gui/xorg/xcb-util-image/xcb-util-image_0.4.1-1_mips32el.ipk
+Description: xcb-util-image (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xcb-util-keysyms
+Version: 0.4.1-1
+Depends: bcm7429-core, libxau, libxcb, libxdmcp
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: a2aa53d48f92186bbaf7bc5d29655b64
+SHA256sum: 11e12d0238a773fa04873bfa411e65e037d5c559e5ebb87dd338cec0ea440caa
+Size: 4090
+Filename: gui/xorg/xcb-util-keysyms/xcb-util-keysyms_0.4.1-1_mips32el.ipk
+Description: xcb-util-keysyms (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xcb-util-renderutil
+Version: 0.3.10-1
+Depends: bcm7429-core, libxau, libxcb, libxdmcp
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 1ef7f8aeb8390400aa9018129aca0205
+SHA256sum: 517e5856b7ea75d7ca87c7c5140f42ee52ba8f70bf392d6cbf8c3a9bff1b33cd
+Size: 5792
+Filename: gui/xorg/xcb-util-renderutil/xcb-util-renderutil_0.3.10-1_mips32el.ipk
+Description: xcb-util-renderutil (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xcb-util-wm
+Version: 0.4.2-1
+Depends: bcm7429-core, libxau, libxcb, libxdmcp
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 3dfc236bc34a411e5b4b02dc5246893f
+SHA256sum: 43868552f2acbd8396073837713f47d034a39233b3df838ee484cbabab5a10ec
+Size: 17856
+Filename: gui/xorg/xcb-util-wm/xcb-util-wm_0.4.2-1_mips32el.ipk
+Description: xcb-util-wm (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xcb-util
+Version: 0.4.1-1
+Depends: bcm7429-core, libxau, libxcb, libxdmcp
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: c0427c4a85a4bc147eedffe0ef80429d
+SHA256sum: 6d569e97738bccc4004e8b4c19a3d8aa1648960608650454e21dc8e94b486cee
+Size: 6882
+Filename: gui/xorg/xcb-util/xcb-util_0.4.1-1_mips32el.ipk
+Description: xcb-util (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xf86-input-evdev
+Version: 2.11.0-1
+Depends: bcm7429-core, eudev, libevdev, mtdev, xorg-server
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 917797b87700512fe15c55c8d89652be
+SHA256sum: 0aaffbc0bcbe8233cc107bb4766661cad8c0243f6331a9dae319fbfddaf8d63f
+Size: 25924
+Filename: gui/xorg/xf86-input-evdev/xf86-input-evdev_2.11.0-1_mips32el.ipk
+Description: xf86-input-evdev (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xf86-video-bcm7429
+Version: 0.1.0-1
+Depends: bcm7429-core, xorg-server
+Section: xorg
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 217ab33099f8d234e95408bea4ee17ea
+SHA256sum: 0e418cb0d54f09c2cc0508bf8103f406618a05dea167a1679871b41f2ca57c0f
+Size: 11096
+Filename: gui/xorg/xf86-video-bcm7429/xf86-video-bcm7429_0.1.0-1_mips32el.ipk
+Description: X.Org EXA 2D hardware-accelerated video driver for Broadcom BCM7429 M2MC
+Priority: optional
+
+Package: xf86-video-bcm7429
+Version: 0.2.0-1
+Depends: bcm7429-core, xorg-server
+Section: xorg
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 2863ddd5db082c15a6a79da298d3cbc1
+SHA256sum: 200add4746bdc4f8efe157f0260d39f5da0d6c067cec450a81a35557f7570113
+Size: 16422
+Filename: gui/xorg/xf86-video-bcm7429/xf86-video-bcm7429_0.2.0-1_mips32el.ipk
+Description: X.Org EXA 2D + XVideo hardware-accelerated video driver for Broadcom BCM7429 M2MC
+Priority: optional
+
+Package: xf86-video-bcm7429
+Version: 0.3.0-1
+Depends: bcm7429-core, xorg-server
+Section: xorg
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 8f6547bfd742cc427bd6064304e1646c
+SHA256sum: 566de5ad03c14d4596e6a124c088111af14047335da94b20959555e0af593580
+Size: 18198
+Filename: gui/xorg/xf86-video-bcm7429/xf86-video-bcm7429_0.3.0-1_mips32el.ipk
+Description: X.Org EXA 2D + XVideo + RandR 1.2 hardware-accelerated video driver for Broadcom BCM7429 M2MC
+Priority: optional
+
+Package: xf86-video-bcm7429
+Version: 0.4.0-1
+Depends: bcm7429-core, xorg-server
+Section: xorg
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 3fc151bc991548e4c22e1ee7035a6cd2
+SHA256sum: 2848924ca421e8e33a88cf6ff37edb3b220e4303cbdee48771d83bf229a2059c
+Size: 20928
+Filename: gui/xorg/xf86-video-bcm7429/xf86-video-bcm7429_0.4.0-1_mips32el.ipk
+Description: X.Org EXA 2D + XVideo + RandR 1.2 + DRI3/Present hardware-accelerated driver for Broadcom BCM7429 M2MC/V3D
+Priority: optional
+
+Package: xf86-video-fbdev
+Version: 0.5.1-1
+Depends: bcm7429-core, xorg-server
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 02bb82794557f9d8c8901f5c49a1fb7e
+SHA256sum: 5428fd5410f87d93d6d5cf2334e82d52ff86bdc84747db0da30a87468449129a
+Size: 9148
+Filename: gui/xorg/xf86-video-fbdev/xf86-video-fbdev_0.5.1-1_mips32el.ipk
+Description: xf86-video-fbdev (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xinit
+Version: 1.4.4-1
+Depends: bcm7429-core, libx11, xauth, xorg-server
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: a6fb2add7a1f413c4cfbf5349e0db734
+SHA256sum: 227c5fe6039711f737668f0492043b1b6228198e003c8c8ab4b0f4e926299c2c
+Size: 10612
+Filename: gui/xorg/xinit/xinit_1.4.4-1_mips32el.ipk
+Description: xinit (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xinit
+Version: 1.4.4-2
+Depends: bcm7429-core, libx11, mcookie, xauth, xorg-server
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 5aa33cb00132a58fcb517ed455db5f71
+SHA256sum: 06d7b25d1cce9d53aa789490083b97ade491ed4dda09187098c9385080c63674
+Size: 10616
+Filename: gui/xorg/xinit/xinit_1.4.4-2_mips32el.ipk
+Description: xinit (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xkbcomp
+Version: 1.5.0-1
+Depends: bcm7429-core, libx11, libxkbfile
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 1004888b2c072bafff8f3d28e63f5661
+SHA256sum: 1109cfb988d5ef574bdc73c5190f001494e04ae5e5fd04b05860afe62fdcf2eb
+Size: 94616
+Filename: gui/xorg/xkbcomp/xkbcomp_1.5.0-1_mips32el.ipk
+Description: xkbcomp (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xkeyboard-config
+Version: 2.38-1
+Depends: bcm7429-core
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 459e1abb4c28e7fc46fde5e07ac9a16a
+SHA256sum: 700b67c2f70df4349f6caba7421755f2476a7e00d7580948d54d7a04a02c8e9a
+Size: 559982
+Filename: gui/xorg/xkeyboard-config/xkeyboard-config_2.38-1_mips32el.ipk
+Description: xkeyboard-config (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xmodmap
+Version: 1.0.11-1
+Depends: bcm7429-core, libx11
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 6b9332fc6cb946ac700a6a12f81063da
+SHA256sum: 36318cb8ce7e4329513f665ca4b9f51c3cd3813a021c5d1a6c910c187dcb2f37
+Size: 16106
+Filename: gui/xorg/xmodmap/xmodmap_1.0.11-1_mips32el.ipk
+Description: xmodmap (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xorg-server
+Version: 21.1.23-1
+Depends: bcm7429-core, eudev, freetype, libdrm, libepoxy, libfontenc, libpciaccess, libpng, libxau, libxcvt, libxdmcp, libxfont2, libxshmfence, mesa3d, openssl, pixman, xkbcomp, xkeyboard-config, zlib
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: c7e741d96a84640c91cbfa2e620b2df6
+SHA256sum: f12609285fd688ee463b9a530f6c6f180ce55492051286ed818f811156bad199
+Size: 1601108
+Filename: gui/xorg/xorg-server/xorg-server_21.1.23-1_mips32el.ipk
+Description: xorg-server (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xorg
+Version: 1.0-1
+Depends: xorg-server, xf86-video-fbdev, xf86-input-evdev, eudev, xinit, xauth, xrandr, xrdb, xsetroot, xkbcomp, xkeyboard-config, fonts-dejavu
+Section: x11
+Architecture: all
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 5de85af307def0895f7bde91caa25d33
+SHA256sum: 7a3c54d128bb7923d55389c5b08241a691d138a75353eeb5a702e0661df9abee
+Size: 620
+Filename: gui/xorg/xorg/xorg_1.0-1_all.ipk
+Description: Meta-package for modular X.Org X11 display stack on BCM7429
+Priority: optional
+
+Package: xorg
+Version: 1.0-2
+Depends: xorg-server, xf86-video-fbdev, xf86-input-evdev, eudev, xinit, xauth, mcookie, xrandr, xrdb, xsetroot, xkbcomp, xkeyboard-config, fonts-dejavu
+Section: x11
+Architecture: all
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 3d4dc2a14141a8203d73d777d5e27158
+SHA256sum: 0a1f8d3320d9df1de3b2f3477ba49c712d5b795a9fb55b92396b3b63b7f7c093
+Size: 628
+Filename: gui/xorg/xorg/xorg_1.0-2_all.ipk
+Description: Meta-package for modular X.Org X11 display stack on BCM7429
+Priority: optional
+
+Package: xrandr
+Version: 1.5.3-1
+Depends: bcm7429-core, libx11, libxrandr, libxrender
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: f8b3c6b96f20b04349ac42f658ea8cac
+SHA256sum: 2ccd377effbff0eac8fe2659ceb5efc58ae1fc933e023e6a25dc61fb3993d189
+Size: 36432
+Filename: gui/xorg/xrandr/xrandr_1.5.3-1_mips32el.ipk
+Description: xrandr (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xrdb
+Version: 1.2.2-1
+Depends: bcm7429-core, libx11, libxmu
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 3d53df566aab2bb05f7fb5d6b18d0e23
+SHA256sum: 3c60a4d2a663cc152f6b1dd1b260bf82e7e4c2d72255302ab711f0e6b798f10a
+Size: 14232
+Filename: gui/xorg/xrdb/xrdb_1.2.2-1_mips32el.ipk
+Description: xrdb (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xsetroot
+Version: 1.1.3-1
+Depends: bcm7429-core, libx11, libxcursor, libxmu
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: a668416c8170afdcef83ea0b7603dfe2
+SHA256sum: 09c7ac2ac25be88ae6ed9c1c0384fe1878a46c4e87ebaa53e06710d316632a0a
+Size: 7234
+Filename: gui/xorg/xsetroot/xsetroot_1.1.3-1_mips32el.ipk
+Description: xsetroot (split X11/desktop package for BCM7429)
+Priority: optional
+
+Package: xterm
+Version: 401-1
+Depends: bcm7429-core, fontconfig, fonts-dejavu, freetype, libice, libx11, libxaw, libxext, libxft, libxinerama, libxmu, libxpm, libxt, ncurses
+Section: x11
+Architecture: mips32el
+Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>
+MD5Sum: 4285c3d4c26193b5ce5635d56f43138a
+SHA256sum: 39dcf52e080a57a59d67c4928b8fb36366d3a54531da27ef18c0f0195435b44d
+Size: 393556
+Filename: gui/xterm/xterm_401-1_mips32el.ipk
+Description: xterm (split X11/desktop package for BCM7429)
+Priority: optional
+
