@@ -98,6 +98,8 @@ GUI_APPS = {
     "lxpanel",
     "lxterminal",
     "lxappearance",
+    "lxtask",
+    "gpicview",
     "lxmenu-data",
     "bcm7429-settings",
 }
@@ -396,6 +398,8 @@ def main() -> int:
         "lxpanel": ["lxmenu-data", "menu-cache", "adwaita-icon-theme", "hicolor-icon-theme", "fonts-dejavu", "alsa-lib"],
         "lxterminal": ["fonts-dejavu", "adwaita-icon-theme", "hicolor-icon-theme"],
         "lxappearance": ["adwaita-icon-theme", "hicolor-icon-theme", "fonts-dejavu", "dbus"],
+        "lxtask": ["adwaita-icon-theme", "hicolor-icon-theme", "fonts-dejavu"],
+        "gpicview": ["adwaita-icon-theme", "hicolor-icon-theme", "gdk-pixbuf", "fonts-dejavu"],
         "bcm7429-settings": ["xrandr", "xrdb", "xkbcomp", "xkeyboard-config", "adwaita-icon-theme", "hicolor-icon-theme", "fonts-dejavu"],
         "qt5base": ["fonts-dejavu", "xkeyboard-config"],
         "vlc": ["fonts-dejavu", "alsa-lib", "qt5base", "qt5svg", "dbus"],
@@ -550,6 +554,8 @@ def main() -> int:
             "lxmenu-data",
             "lxterminal",
             "lxappearance",
+            "lxtask",
+            "gpicview",
             "bcm7429-settings",
             "pcmanfm",
             "fluxbox",
@@ -868,7 +874,8 @@ def main() -> int:
             "  [exec] (Audio Mixer) {alsamixergui}\n"
             "  [exec] (Settings) {bcm7429-settings}\n"
             "  [exec] (Appearance) {lxappearance}\n"
-            "  [exec] (Image Viewer) {feh}\n"
+            "  [exec] (Task Manager) {lxtask}\n"
+            "  [exec] (Image Viewer) {gpicview}\n"
             "  [exec] (PDF Viewer) {mupdf-x11}\n"
             "  [separator]\n"
             "  [exec] (Top / System) {lxterminal -e top}\n"
@@ -939,13 +946,13 @@ def main() -> int:
         ctrl_dir.mkdir(parents=True)
         (ctrl_dir / "control").write_text(
             f"Package: bcm7429-desktop\n"
-            f"Version: 1.2-1\n"
+            f"Version: 1.3-1\n"
             f"Architecture: all\n"
             f"Section: x11\n"
             f"Priority: optional\n"
             f"Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>\n"
             f"Depends: {', '.join(desktop_deps)}\n"
-            f"Description: Full LXDE-style X11 desktop bundle for BCM7429 (Openbox + LXPanel + PCManFM + LXTerminal + Settings + VLC)\n",
+            f"Description: Full LXDE-style X11 desktop bundle for BCM7429 (Openbox + LXPanel + PCManFM + LXTerminal + LXTask + GPicView + Settings + VLC)\n",
             encoding="utf-8",
         )
         (ctrl_dir / "conffiles").write_text(
@@ -966,7 +973,7 @@ def main() -> int:
 
         desktop_meta_dir = args.feed_dir / "gui/bcm7429-desktop"
         desktop_meta_dir.mkdir(parents=True, exist_ok=True)
-        same_ver = desktop_meta_dir / "bcm7429-desktop_1.2-1_all.ipk"
+        same_ver = desktop_meta_dir / "bcm7429-desktop_1.3-1_all.ipk"
         if same_ver.exists():
             same_ver.unlink()
         subprocess.run(

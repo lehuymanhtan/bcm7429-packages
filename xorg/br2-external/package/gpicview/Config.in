@@ -1,0 +1,8 @@
+config BR2_PACKAGE_GPICVIEW
+	bool "gpicview"
+	depends on BR2_PACKAGE_LIBGTK3_X11
+	select BR2_PACKAGE_JPEG
+	help
+	  Lightweight GTK3 image viewer for LXDE.
+
+	  https://github.com/lxde/gpicview

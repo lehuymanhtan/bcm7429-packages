@@ -5,5 +5,7 @@ menu "BCM7429 LXDE Desktop Packages"
 	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/lxpanel/Config.in"
 	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/lxterminal/Config.in"
 	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/lxappearance/Config.in"
+	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/lxtask/Config.in"
+	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/gpicview/Config.in"
 	source "$BR2_EXTERNAL_BCM7429_DESKTOP_PATH/package/bcm7429-settings/Config.in"
 endmenu

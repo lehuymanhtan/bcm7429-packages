@@ -1,0 +1,7 @@
+config BR2_PACKAGE_LXTASK
+	bool "lxtask"
+	depends on BR2_PACKAGE_LIBGTK3_X11
+	help
+	  Lightweight GTK3 task manager and system monitor for LXDE.
+
+	  https://github.com/lxde/lxtask
