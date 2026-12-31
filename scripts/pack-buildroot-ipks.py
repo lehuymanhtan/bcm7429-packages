@@ -99,6 +99,7 @@ GUI_APPS = {
     "lxterminal",
     "lxappearance",
     "lxmenu-data",
+    "bcm7429-settings",
 }
 
 MEDIA_PKGS = {
@@ -395,6 +396,7 @@ def main() -> int:
         "lxpanel": ["lxmenu-data", "menu-cache", "adwaita-icon-theme", "hicolor-icon-theme", "fonts-dejavu", "alsa-lib"],
         "lxterminal": ["fonts-dejavu", "adwaita-icon-theme", "hicolor-icon-theme"],
         "lxappearance": ["adwaita-icon-theme", "hicolor-icon-theme", "fonts-dejavu", "dbus"],
+        "bcm7429-settings": ["xrandr", "xrdb", "xkbcomp", "xkeyboard-config", "adwaita-icon-theme", "hicolor-icon-theme", "fonts-dejavu"],
         "qt5base": ["fonts-dejavu", "xkeyboard-config"],
         "vlc": ["fonts-dejavu", "alsa-lib", "qt5base", "qt5svg", "dbus"],
     }
@@ -548,6 +550,7 @@ def main() -> int:
             "lxmenu-data",
             "lxterminal",
             "lxappearance",
+            "bcm7429-settings",
             "pcmanfm",
             "fluxbox",
             "xterm",
@@ -657,7 +660,7 @@ def main() -> int:
             "            id=vlc.desktop\n"
             "        }\n"
             "        Button {\n"
-            "            id=lxappearance.desktop\n"
+            "            id=bcm7429-settings.desktop\n"
             "        }\n"
             "    }\n"
             "}\n\n"
@@ -797,8 +800,18 @@ def main() -> int:
         xinitrc.write_text(
             "#!/bin/sh\n"
             "# Default BCM7429 X11 Desktop session (Openbox + LXPanel + PCManFM + D-Bus)\n"
-            "# Set BCM7429_WM=fluxbox to launch the optional Fluxbox session instead.\n"
+            "# Set BCM7429_WM=fluxbox or WM=fluxbox in /etc/bcm7429-settings.conf to use Fluxbox.\n"
             "export XDG_MENU_PREFIX=\"lxde-\"\n"
+            "if [ -f /etc/TZ ]; then\n"
+            "    export TZ=\"$(cat /etc/TZ)\"\n"
+            "fi\n"
+            "if [ -f /etc/bcm7429-settings.conf ]; then\n"
+            "    . /etc/bcm7429-settings.conf 2>/dev/null || true\n"
+            "fi\n"
+            "if [ -n \"${RESOLUTION:-}\" ] && command -v xrandr >/dev/null 2>&1; then\n"
+            "    xrandr --output HDMI-1 --mode \"$RESOLUTION\" 2>/dev/null || xrandr -s \"$RESOLUTION\" 2>/dev/null || true\n"
+            "fi\n"
+            "command -v bcm7429-settings >/dev/null 2>&1 && bcm7429-settings --apply-session 2>/dev/null || true\n"
             "xsetroot -solid '#1e2430' 2>/dev/null || true\n"
             "[ -f \"$HOME/.Xresources\" ] && xrdb -merge \"$HOME/.Xresources\"\n"
             "\n"
@@ -831,7 +844,7 @@ def main() -> int:
             "        /etc/xdg/openbox/rc.xml > \"$HOME/.config/openbox/rc.xml\"\n"
             "fi\n"
             "\n"
-            "if [ \"${BCM7429_WM:-openbox}\" = \"fluxbox\" ]; then\n"
+            "if [ \"${BCM7429_WM:-${WM:-openbox}}\" = \"fluxbox\" ]; then\n"
             "    seed_file /etc/X11/fluxbox/bcm7429-menu \"$HOME/.fluxbox/menu\"\n"
             "    SESSION_CMD='pcmanfm --desktop & exec startfluxbox'\n"
             "else\n"
@@ -853,6 +866,7 @@ def main() -> int:
             "  [exec] (File Manager) {pcmanfm}\n"
             "  [exec] (VLC Media Player) {vlc}\n"
             "  [exec] (Audio Mixer) {alsamixergui}\n"
+            "  [exec] (Settings) {bcm7429-settings}\n"
             "  [exec] (Appearance) {lxappearance}\n"
             "  [exec] (Image Viewer) {feh}\n"
             "  [exec] (PDF Viewer) {mupdf-x11}\n"
@@ -874,6 +888,12 @@ def main() -> int:
         launcher = pkgdir / "usr/bin/bcm7429-desktop"
         launcher.write_text(
             "#!/bin/sh\n"
+            "[ -f /etc/TZ ] && export TZ=\"$(cat /etc/TZ)\"\n"
+            "if [ -f /etc/bcm7429-settings.conf ]; then\n"
+            "    . /etc/bcm7429-settings.conf 2>/dev/null || true\n"
+            "    [ -n \"${WM:-}\" ] && [ -z \"${BCM7429_WM:-}\" ] && export BCM7429_WM=\"$WM\"\n"
+            "fi\n"
+            "command -v bcm7429-settings >/dev/null 2>&1 && bcm7429-settings --apply-fb 2>/dev/null || true\n"
             "XRC=\"$HOME/.xinitrc\"\n"
             "[ -x \"$XRC\" ] || XRC=\"/etc/X11/bcm7429-xinitrc\"\n"
             "XSRV=\"$HOME/.xserverrc\"\n"
@@ -919,13 +939,13 @@ def main() -> int:
         ctrl_dir.mkdir(parents=True)
         (ctrl_dir / "control").write_text(
             f"Package: bcm7429-desktop\n"
-            f"Version: 1.1-1\n"
+            f"Version: 1.2-1\n"
             f"Architecture: all\n"
             f"Section: x11\n"
             f"Priority: optional\n"
             f"Maintainer: BCM7429 Linux <https://github.com/lehuymanhtan/bcm7429-packages>\n"
             f"Depends: {', '.join(desktop_deps)}\n"
-            f"Description: Full LXDE-style X11 desktop bundle for BCM7429 (Openbox + LXPanel + PCManFM + LXTerminal + LXAppearance + VLC)\n",
+            f"Description: Full LXDE-style X11 desktop bundle for BCM7429 (Openbox + LXPanel + PCManFM + LXTerminal + Settings + VLC)\n",
             encoding="utf-8",
         )
         (ctrl_dir / "conffiles").write_text(
@@ -946,7 +966,7 @@ def main() -> int:
 
         desktop_meta_dir = args.feed_dir / "gui/bcm7429-desktop"
         desktop_meta_dir.mkdir(parents=True, exist_ok=True)
-        same_ver = desktop_meta_dir / "bcm7429-desktop_1.1-1_all.ipk"
+        same_ver = desktop_meta_dir / "bcm7429-desktop_1.2-1_all.ipk"
         if same_ver.exists():
             same_ver.unlink()
         subprocess.run(

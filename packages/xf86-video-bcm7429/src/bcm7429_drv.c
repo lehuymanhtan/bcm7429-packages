@@ -48,6 +48,9 @@
 #include <picturestr.h>
 #include <mipict.h>
 #include <xf86xv.h>
+#include <xf86Crtc.h>
+#include <xf86Modes.h>
+#include <xf86RandR12.h>
 #include <X11/extensions/Xv.h>
 #include <fourcc.h>
 #include <damage.h>
@@ -58,11 +61,14 @@
 #define BCM7429_DRV_NAME	"bcm7429"
 #define BCM7429_DRIVER_NAME	"BCM7429"
 #define BCM7429_VERSION_MAJOR	0
-#define BCM7429_VERSION_MINOR	2
+#define BCM7429_VERSION_MINOR	3
 #define BCM7429_VERSION_PATCH	0
 #define BCM7429_VERSION_CURRENT	((BCM7429_VERSION_MAJOR << 20) | \
 				 (BCM7429_VERSION_MINOR << 10) | \
 				 BCM7429_VERSION_PATCH)
+
+#define BCM7429_MAX_FB_WIDTH	1920U
+#define BCM7429_MAX_FB_HEIGHT	1080U
 
 #define BCM7429_BATCH_CAP	64U
 
@@ -162,10 +168,11 @@ typedef struct {
 	pfn_exaMoveInPixmap fn_exaMoveInPixmap;
 
 	OptionInfoPtr options;
-	DisplayModeRec builtin_mode;
 
 	CloseScreenProcPtr CloseScreen;
+	CreateScreenResourcesProcPtr CreateScreenResources;
 	ScreenBlockHandlerProcPtr BlockHandler;
+	Bool screen_resources_created;
 	EntityInfoPtr pEnt;
 
 	/* Batched M2MC command queue */
@@ -1495,6 +1502,256 @@ static Bool bcm7429_init_xv(ScreenPtr pScreen, ScrnInfoPtr pScrn, BCM7429Ptr pri
 	return TRUE;
 }
 
+/* ==================== RandR 1.2 Live Modesetting ==================== */
+
+static Bool bcm7429_mode_supported(int width, int height)
+{
+	return (width == 1920 && height == 1080) ||
+	       (width == 1280 && height == 720);
+}
+
+static DisplayModePtr bcm7429_make_mode(int w, int h, int clock,
+					int hs, int he, int ht,
+					int vs, int ve, int vt,
+					Bool preferred)
+{
+	DisplayModePtr m = calloc(1, sizeof(DisplayModeRec));
+
+	if (!m)
+		return NULL;
+
+	m->Clock = clock;
+	m->HDisplay = w;
+	m->HSyncStart = hs;
+	m->HSyncEnd = he;
+	m->HTotal = ht;
+	m->VDisplay = h;
+	m->VSyncStart = vs;
+	m->VSyncEnd = ve;
+	m->VTotal = vt;
+	m->Flags = V_PHSYNC | V_PVSYNC;
+	m->VRefresh = 60.0f;
+	m->status = MODE_OK;
+	m->type = M_T_DRIVER | (preferred ? M_T_PREFERRED : 0);
+	xf86SetModeDefaultName(m);
+	return m;
+}
+
+static Bool bcm7429_apply_fb_mode(ScrnInfoPtr pScrn, int width, int height)
+{
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	ScreenPtr pScreen = xf86ScrnToScreen(pScrn);
+	struct fb_var_screeninfo var;
+	int bpp_bytes = pScrn->bitsPerPixel >> 3;
+	uint32_t new_front_bytes;
+
+	if (!bcm7429_mode_supported(width, height)) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+			   "Unsupported HDMI mode %dx%d (supported: 1920x1080, 1280x720)\n",
+			   width, height);
+		return FALSE;
+	}
+
+	if (priv->exa)
+		bcm7429_flush_batch(priv);
+
+	if ((int)priv->var.xres != width || (int)priv->var.yres != height) {
+		if (priv->fbmem) {
+			uint32_t old_bytes = (uint32_t)priv->line_length * priv->var.yres;
+			if (old_bytes > priv->vram_size)
+				old_bytes = priv->vram_size;
+			memset(priv->fbmem, 0, old_bytes);
+			bcm7429_cache_sync_flat(priv, 0, old_bytes,
+						BCM7429_SYNC_WBACK_INV);
+		}
+
+		var = priv->var;
+		var.xres = (uint32_t)width;
+		var.yres = (uint32_t)height;
+		var.xres_virtual = (uint32_t)width;
+		var.xoffset = 0;
+		var.yoffset = 0;
+		var.bits_per_pixel = 32;
+		var.nonstd = 0;
+		var.activate = FB_ACTIVATE_NOW;
+
+		if (ioctl(priv->fb_fd, FBIOPUT_VSCREENINFO, &var) < 0) {
+			xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+				   "FBIOPUT_VSCREENINFO(%dx%d) failed: %s\n",
+				   width, height, strerror(errno));
+			return FALSE;
+		}
+
+		if (ioctl(priv->fb_fd, FBIOGET_FSCREENINFO, &priv->fix) < 0 ||
+		    ioctl(priv->fb_fd, FBIOGET_VSCREENINFO, &priv->var) < 0) {
+			xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+				   "FBIOGET_*SCREENINFO after modeset failed: %s\n",
+				   strerror(errno));
+			return FALSE;
+		}
+
+		priv->line_length = (int)priv->fix.line_length;
+		if (!priv->line_length)
+			priv->line_length = width * bpp_bytes;
+
+		new_front_bytes = (uint32_t)priv->line_length * (uint32_t)height;
+		if (priv->fbmem && new_front_bytes <= priv->vram_size) {
+			memset(priv->fbmem, 0, new_front_bytes);
+			bcm7429_cache_sync_flat(priv, 0, new_front_bytes,
+						BCM7429_SYNC_WBACK_INV);
+		}
+		priv->gpu_dirty = FALSE;
+
+		xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+			   "Switched HDMI mode to %ux%u@60Hz (pitch=%d)\n",
+			   priv->var.xres, priv->var.yres, priv->line_length);
+	}
+
+	pScrn->displayWidth = priv->line_length / bpp_bytes;
+
+	if (priv->screen_resources_created && pScreen && pScreen->GetScreenPixmap) {
+		PixmapPtr root = pScreen->GetScreenPixmap(pScreen);
+		if (root) {
+			pScreen->ModifyPixmapHeader(root, width, height, -1, -1,
+						    priv->line_length,
+						    priv->fbmem);
+		}
+	}
+
+	return TRUE;
+}
+
+static void bcm7429_crtc_dpms(xf86CrtcPtr crtc, int mode)
+{
+	(void)crtc;
+	(void)mode;
+}
+
+static Bool bcm7429_crtc_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
+					Rotation rotation, int x, int y)
+{
+	ScrnInfoPtr pScrn = crtc->scrn;
+
+	if (rotation != RR_Rotate_0 || x != 0 || y != 0)
+		return FALSE;
+	if (!bcm7429_apply_fb_mode(pScrn, mode->HDisplay, mode->VDisplay))
+		return FALSE;
+
+	crtc->mode = *mode;
+	crtc->x = x;
+	crtc->y = y;
+	crtc->rotation = rotation;
+	crtc->enabled = TRUE;
+	return TRUE;
+}
+
+static void bcm7429_crtc_gamma_set(xf86CrtcPtr crtc, CARD16 *red,
+				   CARD16 *green, CARD16 *blue, int size)
+{
+	(void)crtc;
+	(void)red;
+	(void)green;
+	(void)blue;
+	(void)size;
+}
+
+static void bcm7429_crtc_destroy(xf86CrtcPtr crtc)
+{
+	(void)crtc;
+}
+
+static const xf86CrtcFuncsRec bcm7429_crtc_funcs = {
+	.dpms           = bcm7429_crtc_dpms,
+	.set_mode_major = bcm7429_crtc_set_mode_major,
+	.gamma_set      = bcm7429_crtc_gamma_set,
+	.destroy        = bcm7429_crtc_destroy,
+};
+
+static void bcm7429_output_dpms(xf86OutputPtr output, int mode)
+{
+	(void)output;
+	(void)mode;
+}
+
+static int bcm7429_output_mode_valid(xf86OutputPtr output, DisplayModePtr mode)
+{
+	(void)output;
+	return bcm7429_mode_supported(mode->HDisplay, mode->VDisplay) ?
+	       MODE_OK : MODE_BAD;
+}
+
+static xf86OutputStatus bcm7429_output_detect(xf86OutputPtr output)
+{
+	(void)output;
+	return XF86OutputStatusConnected;
+}
+
+static DisplayModePtr bcm7429_output_get_modes(xf86OutputPtr output)
+{
+	ScrnInfoPtr pScrn = output->scrn;
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	Bool cur_720p = (priv->var.xres <= 1280U && priv->var.yres <= 720U);
+	DisplayModePtr modes = NULL;
+	DisplayModePtr m1080, m720;
+
+	/* Keep physical size unset so DPI stays predictable across 1080p/720p */
+	output->mm_width = 0;
+	output->mm_height = 0;
+
+	m1080 = bcm7429_make_mode(1920, 1080, 148500,
+				  2008, 2052, 2200,
+				  1084, 1089, 1125,
+				  !cur_720p);
+	m720 = bcm7429_make_mode(1280, 720, 74250,
+				 1390, 1430, 1650,
+				 725, 730, 750,
+				 cur_720p);
+
+	if (cur_720p) {
+		if (m720)
+			modes = xf86ModesAdd(modes, m720);
+		if (m1080)
+			modes = xf86ModesAdd(modes, m1080);
+	} else {
+		if (m1080)
+			modes = xf86ModesAdd(modes, m1080);
+		if (m720)
+			modes = xf86ModesAdd(modes, m720);
+	}
+
+	return modes;
+}
+
+static void bcm7429_output_destroy(xf86OutputPtr output)
+{
+	(void)output;
+}
+
+static const xf86OutputFuncsRec bcm7429_output_funcs = {
+	.dpms       = bcm7429_output_dpms,
+	.mode_valid = bcm7429_output_mode_valid,
+	.detect     = bcm7429_output_detect,
+	.get_modes  = bcm7429_output_get_modes,
+	.destroy    = bcm7429_output_destroy,
+};
+
+static Bool bcm7429_crtc_resize(ScrnInfoPtr pScrn, int width, int height)
+{
+	if (!bcm7429_mode_supported(width, height))
+		return FALSE;
+
+	if (!bcm7429_apply_fb_mode(pScrn, width, height))
+		return FALSE;
+
+	pScrn->virtualX = width;
+	pScrn->virtualY = height;
+	return TRUE;
+}
+
+static const xf86CrtcConfigFuncsRec bcm7429_crtc_config_funcs = {
+	.resize = bcm7429_crtc_resize,
+};
+
 /* ==================== Direct /dev/fb0 Lifecycle ==================== */
 
 static Bool bcm7429_save_screen(ScreenPtr pScreen, int mode)
@@ -1516,9 +1773,7 @@ static void bcm7429_load_palette(ScrnInfoPtr pScrn, int numColors, int *indices,
 
 static Bool bcm7429_switch_mode(ScrnInfoPtr pScrn, DisplayModePtr mode)
 {
-	(void)pScrn;
-	(void)mode;
-	return TRUE;
+	return xf86SetSingleMode(pScrn, mode, RR_Rotate_0);
 }
 
 static void bcm7429_adjust_frame(ScrnInfoPtr pScrn, int x, int y)
@@ -1582,8 +1837,14 @@ static Bool bcm7429_init_exa(ScreenPtr pScreen, ScrnInfoPtr pScrn, BCM7429Ptr pr
 	if (!exa)
 		return FALSE;
 
-	front_size = (uint32_t)priv->line_length * (uint32_t)pScrn->virtualY;
-	front_size = (front_size + 127U) & ~127U;
+	/* Always reserve full 1080p front buffer so live 720p -> 1080p RandR
+	 * switches never overlap EXA offscreen pixmaps. */
+	{
+		uint32_t max_front = BCM7429_MAX_FB_WIDTH * 4U * BCM7429_MAX_FB_HEIGHT;
+		uint32_t cur_front = (uint32_t)priv->line_length * (uint32_t)pScrn->virtualY;
+		front_size = (cur_front > max_front) ? cur_front : max_front;
+		front_size = (front_size + 127U) & ~127U;
+	}
 	exa_mem_size = priv->vram_size;
 
 	priv->xv_buf_off = 0;
@@ -1669,9 +1930,12 @@ static Bool bcm7429_close_screen(ScreenPtr pScreen)
 		munmap(priv->fbmem, priv->fbmem_len);
 		priv->fbmem = NULL;
 	}
+	priv->screen_resources_created = FALSE;
 	pScrn->vtSema = FALSE;
 
 	pScreen->BlockHandler = priv->BlockHandler;
+	if (priv->CreateScreenResources)
+		pScreen->CreateScreenResources = priv->CreateScreenResources;
 	pScreen->CloseScreen = priv->CloseScreen;
 	return (*pScreen->CloseScreen)(pScreen);
 }
@@ -1679,6 +1943,9 @@ static Bool bcm7429_close_screen(ScreenPtr pScreen)
 static Bool bcm7429_enter_vt(ScrnInfoPtr pScrn)
 {
 	BCM7429Ptr priv = BCM7429PTR(pScrn);
+
+	if (!xf86SetDesiredModes(pScrn))
+		return FALSE;
 
 	if (priv->exa)
 		bcm7429_cache_sync_flat(priv, 0, priv->vram_size,
@@ -1695,6 +1962,22 @@ static void bcm7429_leave_vt(ScrnInfoPtr pScrn)
 		bcm7429_cache_sync_flat(priv, 0, priv->vram_size,
 					BCM7429_SYNC_WBACK_INV);
 	}
+}
+
+static Bool bcm7429_create_screen_resources(ScreenPtr pScreen)
+{
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	Bool ret;
+
+	pScreen->CreateScreenResources = priv->CreateScreenResources;
+	ret = (*pScreen->CreateScreenResources)(pScreen);
+	pScreen->CreateScreenResources = bcm7429_create_screen_resources;
+	if (!ret)
+		return FALSE;
+
+	priv->screen_resources_created = TRUE;
+	return xf86RandR12CreateScreenResources(pScreen);
 }
 
 static Bool bcm7429_screen_init(ScreenPtr pScreen, int argc, char **argv)
@@ -1765,6 +2048,18 @@ static Bool bcm7429_screen_init(ScreenPtr pScreen, int argc, char **argv)
 
 	miDCInitialize(pScreen, xf86GetPointerScreenFuncs());
 
+	if (!xf86CrtcScreenInit(pScreen)) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "xf86CrtcScreenInit failed\n");
+		return FALSE;
+	}
+	xf86RandR12SetRotations(pScreen, RR_Rotate_0);
+
+	pScrn->vtSema = TRUE;
+	if (!xf86SetDesiredModes(pScrn)) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "xf86SetDesiredModes failed\n");
+		return FALSE;
+	}
+
 	if (!miCreateDefColormap(pScreen)) {
 		xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "miCreateDefColormap failed\n");
 		return FALSE;
@@ -1774,6 +2069,8 @@ static Bool bcm7429_screen_init(ScreenPtr pScreen, int argc, char **argv)
 		return FALSE;
 
 	pScreen->SaveScreen = bcm7429_save_screen;
+	priv->CreateScreenResources = pScreen->CreateScreenResources;
+	pScreen->CreateScreenResources = bcm7429_create_screen_resources;
 	priv->CloseScreen = pScreen->CloseScreen;
 	pScreen->CloseScreen = bcm7429_close_screen;
 
@@ -1786,7 +2083,8 @@ static Bool bcm7429_screen_init(ScreenPtr pScreen, int argc, char **argv)
 static Bool bcm7429_pre_init(ScrnInfoPtr pScrn, int flags)
 {
 	BCM7429Ptr priv;
-	DisplayModePtr m;
+	xf86CrtcPtr crtc;
+	xf86OutputPtr output;
 	int default_depth, fbbpp;
 	rgb weight = { 8, 8, 8 };
 	Gamma gzeros = { 0.0, 0.0, 0.0 };
@@ -1890,37 +2188,38 @@ static Bool bcm7429_pre_init(ScrnInfoPtr pScrn, int flags)
 		priv->use_exa = FALSE;
 	}
 
-	/* Build active HDMI mode directly from /dev/fb0 var_screeninfo */
-	m = &priv->builtin_mode;
-	memset(m, 0, sizeof(*m));
-	m->name = "current";
-	m->status = MODE_OK;
-	m->type = M_T_BUILTIN | M_T_PREFERRED;
-	m->HDisplay = (int)priv->var.xres;
-	m->HSyncStart = m->HDisplay + (int)priv->var.right_margin;
-	m->HSyncEnd = m->HSyncStart + (int)priv->var.hsync_len;
-	m->HTotal = m->HSyncEnd + (int)priv->var.left_margin;
-	if (m->HTotal <= m->HDisplay)
-		m->HTotal = m->HDisplay + 280;
-	m->VDisplay = (int)priv->var.yres;
-	m->VSyncStart = m->VDisplay + (int)priv->var.lower_margin;
-	m->VSyncEnd = m->VSyncStart + (int)priv->var.vsync_len;
-	m->VTotal = m->VSyncEnd + (int)priv->var.upper_margin;
-	if (m->VTotal <= m->VDisplay)
-		m->VTotal = m->VDisplay + 45;
-	m->Clock = priv->var.pixclock ? (int)(1000000000ULL / priv->var.pixclock) : 148500;
-	m->VRefresh = 60.0f;
-	m->prev = m;
-	m->next = m;
+	/* Initialize RandR 1.2 CRTC + HDMI-1 output (1920x1080 & 1280x720) */
+	xf86CrtcConfigInit(pScrn, &bcm7429_crtc_config_funcs);
+	xf86CrtcSetSizeRange(pScrn, 1280, 720,
+			     (int)BCM7429_MAX_FB_WIDTH,
+			     (int)BCM7429_MAX_FB_HEIGHT);
 
-	pScrn->modes = m;
-	pScrn->currentMode = m;
-	pScrn->virtualX = (int)priv->var.xres;
-	pScrn->virtualY = (int)priv->var.yres;
+	crtc = xf86CrtcCreate(pScrn, &bcm7429_crtc_funcs);
+	if (!crtc) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "xf86CrtcCreate failed\n");
+		return FALSE;
+	}
+
+	output = xf86OutputCreate(pScrn, &bcm7429_output_funcs, "HDMI-1");
+	if (!output) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "xf86OutputCreate failed\n");
+		return FALSE;
+	}
+	output->possible_crtcs = 1;
+	output->possible_clones = 0;
+	output->interlaceAllowed = FALSE;
+	output->doubleScanAllowed = FALSE;
+
+	if (!xf86InitialConfiguration(pScrn, TRUE)) {
+		xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
+			   "xf86InitialConfiguration failed\n");
+		return FALSE;
+	}
+
 	pScrn->displayWidth = priv->line_length / (pScrn->bitsPerPixel >> 3);
 
 	xf86DrvMsg(pScrn->scrnIndex, X_INFO,
-		   "BCM7429 fbdev %s (%s): %ux%u @ %ubpp, VRAM=%u KiB\n",
+		   "BCM7429 fbdev %s (%s): %ux%u @ %ubpp, VRAM=%u KiB (RandR 1.2: 1920x1080, 1280x720)\n",
 		   fbdev, priv->fix.id, priv->var.xres, priv->var.yres,
 		   priv->var.bits_per_pixel, priv->vram_size / 1024U);
 	xf86PrintModes(pScrn);

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=System Settings
+Comment=Configure display resolution, DPI scaling, network, date/time, audio, and system options
+Exec=bcm7429-settings
+Icon=preferences-system
+Terminal=false
+Categories=Settings;System;GTK;
+StartupNotify=true

@@ -1,0 +1,7 @@
+config BR2_PACKAGE_BCM7429_SETTINGS
+	bool "bcm7429-settings"
+	depends on BR2_PACKAGE_LIBGTK3
+	help
+	  Lightweight native GTK3 system settings application for BCM7429 Linux
+	  desktop (display resolution & DPI, network, date/time, audio/input,
+	  and system/power management).
