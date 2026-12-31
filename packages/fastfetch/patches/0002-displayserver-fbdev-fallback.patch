@@ -1,0 +1,28 @@
+--- a/src/detection/displayserver/linux/displayserver_linux.c
++++ b/src/detection/displayserver/linux/displayserver_linux.c
+@@ -64,6 +64,25 @@
+         ffdsConnectDrm(ds);
+     }
+ 
++#ifdef __linux__
++    if (ds->displays.length == 0) {
++        FF_STRBUF_AUTO_DESTROY buf = ffStrbufCreate();
++        if (ffReadFileBuffer("/sys/class/graphics/fb0/modes", &buf) && buf.length > 0) {
++            uint32_t width = 0, height = 0, refresh = 0;
++            const char* colon = strchr(buf.chars, ':');
++            const char* p = colon ? colon + 1 : buf.chars;
++            if (sscanf(p, "%ux%u%*[^-]-%u", &width, &height, &refresh) >= 2 && width && height) {
++                FF_STRBUF_AUTO_DESTROY name = ffStrbufCreate();
++                if (ffReadFileBuffer("/sys/class/graphics/fb0/name", &name)) {
++                    ffStrbufTrimRightSpace(&name);
++                }
++                ffdsAppendDisplay(ds, width, height, (double) refresh, 0, width, height, (double) refresh, 0,
++                    &name, FF_DISPLAY_TYPE_EXTERNAL, true, 0, 0, 0, "fbdev");
++            }
++        }
++    }
++#endif
++
+ #ifdef __FreeBSD__
+     if (ds->displays.length == 0) {
+         FF_STRBUF_AUTO_DESTROY buf = ffStrbufCreate();

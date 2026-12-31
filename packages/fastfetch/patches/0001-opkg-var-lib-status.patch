@@ -1,0 +1,15 @@
+--- a/src/detection/packages/packages_linux.c
++++ b/src/detection/packages/packages_linux.c
+@@ -693,7 +693,11 @@
+         packageCounts->paludis += countFilesRecursive(baseDir, "/var/db/paludis/repositories", "environment.bz2");
+     }
+     if (FF_PACKAGES_IS_ENABLED(options, OPKG)) {
+-        packageCounts->opkg += getNumStrings(baseDir, "/usr/lib/opkg/status", "Package:", "opkg"); // openwrt
++        uint32_t opkg = getNumStrings(baseDir, "/var/lib/opkg/status", "Package:", "opkg"); // buildroot / yocto
++        if (opkg == 0) {
++            opkg = getNumStrings(baseDir, "/usr/lib/opkg/status", "Package:", "opkg"); // openwrt
++        }
++        packageCounts->opkg += opkg;
+     }
+     if (FF_PACKAGES_IS_ENABLED(options, AM)) {
+         packageCounts->amSystem = getAMSystem(baseDir);
