@@ -75,6 +75,11 @@ jobs:
           export BR2_DL_DIR="$PWD/build/dl"
           # Work around openbox 3.6.1 install-sh parallel mkdir race in etc/xdg/openbox
           sed -i '1i OPENBOX_MAKE = $(MAKE1)' "build/buildroot-${BR_VERSION}/package/openbox/openbox.mk"
+          # Enable Broadcom VideoCore IV (vc4 / V3D 2.1) on MIPS32 LE (BCM7429B0)
+          sed -i 's/depends on BR2_aarch64 || BR2_arm$/depends on BR2_aarch64 || BR2_arm || BR2_mipsel/' \
+            "build/buildroot-${BR_VERSION}/package/libdrm/Config.in"
+          sed -i '/config BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VC4/,/^config / s/depends on BR2_arm || BR2_aarch64$/depends on BR2_arm || BR2_aarch64 || BR2_mipsel/' \
+            "build/buildroot-${BR_VERSION}/package/mesa3d/Config.in"
           # Ensure qt5x11extras is staged before VLC configures its Qt5 X11 GUI module
           sed -i 's/VLC_DEPENDENCIES += qt5base qt5svg/VLC_DEPENDENCIES += qt5base qt5svg qt5x11extras/' \
             "build/buildroot-${BR_VERSION}/package/vlc/vlc.mk"
@@ -88,6 +93,8 @@ jobs:
           done
           cp xorg/xorg_defconfig build/br-out/.config
           make -C "build/buildroot-${BR_VERSION}" BR2_EXTERNAL="$PWD/xorg/br2-external" O="$PWD/build/br-out" olddefconfig
+          grep -q '^BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VC4=y$' build/br-out/.config
+          grep -q '^BR2_PACKAGE_LIBDRM_VC4=y$' build/br-out/.config
           make -C "build/buildroot-${BR_VERSION}" BR2_EXTERNAL="$PWD/xorg/br2-external" O="$PWD/build/br-out"
 
       - name: Restore existing gh-pages feed (if present)

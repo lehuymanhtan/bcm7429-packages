@@ -29,11 +29,13 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <xorg-server.h>
@@ -55,13 +57,20 @@
 #include <fourcc.h>
 #include <damage.h>
 #include <X11/Xfuncproto.h>
+#ifdef DRI3
+#include <dri3.h>
+#include <drm/drm_fourcc.h>
+#endif
+#ifdef PRESENT
+#include <present.h>
+#endif
 
 #include "bcm7429_fb_uapi.h"
 
 #define BCM7429_DRV_NAME	"bcm7429"
 #define BCM7429_DRIVER_NAME	"BCM7429"
 #define BCM7429_VERSION_MAJOR	0
-#define BCM7429_VERSION_MINOR	3
+#define BCM7429_VERSION_MINOR	4
 #define BCM7429_VERSION_PATCH	0
 #define BCM7429_VERSION_CURRENT	((BCM7429_VERSION_MAJOR << 20) | \
 				 (BCM7429_VERSION_MINOR << 10) | \
@@ -103,12 +112,14 @@ enum {
 	OPTION_FBDEV = 0,
 	OPTION_ACCEL,
 	OPTION_COMPOSITE,
+	OPTION_DRI3,
 };
 
 static const OptionInfoRec bcm7429_options[] = {
 	{ OPTION_FBDEV,     "fbdev",     OPTV_STRING,  {0}, FALSE },
 	{ OPTION_ACCEL,     "Accel",     OPTV_BOOLEAN, {0}, FALSE },
 	{ OPTION_COMPOSITE, "Composite", OPTV_BOOLEAN, {0}, FALSE },
+	{ OPTION_DRI3,      "DRI3",      OPTV_BOOLEAN, {0}, FALSE },
 	{ -1,               NULL,        OPTV_NONE,    {0}, FALSE }
 };
 
@@ -145,6 +156,16 @@ typedef struct {
 	int bt709; /* -1 = auto, 0 = BT.601, 1 = BT.709 */
 } BCM7429XvPortRec, *BCM7429XvPortPtr;
 
+#ifdef DRI3
+typedef struct {
+	Bool is_dri3;
+	int fd;
+	void *map;
+	size_t map_size;
+	uint32_t stride;
+} BCM7429Dri3PixRec, *BCM7429Dri3PixPtr;
+#endif
+
 typedef struct {
 	const char *fb_path;
 	int fb_fd;
@@ -158,6 +179,14 @@ typedef struct {
 
 	Bool use_exa;
 	Bool use_composite;
+	Bool use_dri3;
+	Bool dri3_enabled;
+	char drm_render_node[32];
+#ifdef DRI3
+	DevPrivateKeyRec dri3_pix_key;
+	DestroyPixmapProcPtr DestroyPixmap;
+	SourceValidateProcPtr SourceValidate;
+#endif
 	ExaDriverPtr exa;
 	pfn_exaDriverAlloc fn_exaDriverAlloc;
 	pfn_exaDriverInit fn_exaDriverInit;
@@ -1914,6 +1943,374 @@ static Bool bcm7429_init_exa(ScreenPtr pScreen, ScrnInfoPtr pScrn, BCM7429Ptr pr
 	return TRUE;
 }
 
+#ifdef DRI3
+/* ==================== DRI3 + Present (V3D 3D GPU) ==================== */
+
+typedef Bool (*pfn_dri3_screen_init)(ScreenPtr screen,
+				     const dri3_screen_info_rec *info);
+#ifdef PRESENT
+typedef Bool (*pfn_present_screen_init)(ScreenPtr screen,
+					present_screen_info_ptr info);
+#endif
+
+static inline BCM7429Dri3PixPtr bcm7429_get_dri3_pix(BCM7429Ptr priv,
+						     PixmapPtr pPix)
+{
+	if (!priv->dri3_enabled || !pPix)
+		return NULL;
+	return (BCM7429Dri3PixPtr)dixGetPrivateAddr(&pPix->devPrivates,
+						    &priv->dri3_pix_key);
+}
+
+static Bool bcm7429_dri3_destroy_pixmap(PixmapPtr pPix)
+{
+	ScreenPtr pScreen = pPix->drawable.pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	Bool ret;
+
+	if (pPix->refcnt == 1) {
+		BCM7429Dri3PixPtr dp = bcm7429_get_dri3_pix(priv, pPix);
+
+		if (dp && dp->is_dri3) {
+			if (dp->map) {
+				/* Clear devPrivate.ptr before EXA/fb destroy so they never free() mmap memory */
+				pScreen->ModifyPixmapHeader(pPix, 0, 0, -1, -1, -1, NULL);
+				munmap(dp->map, dp->map_size);
+				dp->map = NULL;
+				dp->map_size = 0;
+			}
+			if (dp->fd >= 0) {
+				close(dp->fd);
+				dp->fd = -1;
+			}
+			dp->is_dri3 = FALSE;
+		}
+	}
+
+	pScreen->DestroyPixmap = priv->DestroyPixmap;
+	ret = pScreen->DestroyPixmap(pPix);
+	priv->DestroyPixmap = pScreen->DestroyPixmap;
+	pScreen->DestroyPixmap = bcm7429_dri3_destroy_pixmap;
+	return ret;
+}
+
+static void bcm7429_dri3_source_validate(DrawablePtr pDrawable, int x, int y,
+					 int w, int h,
+					 unsigned int subWindowMode)
+{
+	ScreenPtr pScreen = pDrawable->pScreen;
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+
+	if (pDrawable->type == DRAWABLE_PIXMAP && priv->dri3_enabled) {
+		BCM7429Dri3PixPtr dp = bcm7429_get_dri3_pix(priv,
+							    (PixmapPtr)pDrawable);
+		if (dp && dp->is_dri3 && dp->fd >= 0) {
+			struct pollfd pfd;
+
+			pfd.fd = dp->fd;
+			pfd.events = POLLIN;
+			pfd.revents = 0;
+			(void)poll(&pfd, 1, 500);
+		}
+	}
+
+	if (priv->SourceValidate) {
+		pScreen->SourceValidate = priv->SourceValidate;
+		pScreen->SourceValidate(pDrawable, x, y, w, h, subWindowMode);
+		priv->SourceValidate = pScreen->SourceValidate;
+		pScreen->SourceValidate = bcm7429_dri3_source_validate;
+	}
+}
+
+static int bcm7429_dri3_open_client(ClientPtr client, ScreenPtr pScreen,
+				    RRProviderPtr provider, int *out)
+{
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	int fd;
+
+	(void)client;
+	(void)provider;
+
+	if (!priv->drm_render_node[0])
+		return BadMatch;
+
+	fd = open(priv->drm_render_node, O_RDWR | O_CLOEXEC);
+	if (fd < 0)
+		return BadAlloc;
+
+	*out = fd;
+	return Success;
+}
+
+static PixmapPtr bcm7429_dri3_pixmap_from_fds(ScreenPtr pScreen,
+					      CARD8 num_fds, const int *fds,
+					      CARD16 width, CARD16 height,
+					      const CARD32 *strides,
+					      const CARD32 *offsets,
+					      CARD8 depth, CARD8 bpp,
+					      CARD64 modifier)
+{
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	struct stat st;
+	size_t min_size, map_size;
+	int dup_fd;
+	void *map;
+	PixmapPtr pPix;
+	BCM7429Dri3PixPtr dp;
+
+	if (num_fds != 1 || !fds || fds[0] < 0)
+		return NULL;
+	if (!width || !height || (bpp != 32 && bpp != 16))
+		return NULL;
+	if (offsets && offsets[0] != 0)
+		return NULL;
+	if (modifier != DRM_FORMAT_MOD_LINEAR &&
+	    modifier != DRM_FORMAT_MOD_INVALID)
+		return NULL;
+	if (!strides || strides[0] < (CARD32)width * (CARD32)(bpp / 8))
+		return NULL;
+
+	min_size = (size_t)strides[0] * (size_t)height;
+	map_size = min_size;
+	if (fstat(fds[0], &st) == 0 && st.st_size > 0 &&
+	    (size_t)st.st_size >= min_size)
+		map_size = (size_t)st.st_size;
+
+	dup_fd = fcntl(fds[0], F_DUPFD_CLOEXEC, 0);
+	if (dup_fd < 0)
+		return NULL;
+
+	map = mmap(NULL, map_size, PROT_READ | PROT_WRITE, MAP_SHARED, dup_fd, 0);
+	if (map == MAP_FAILED) {
+		close(dup_fd);
+		return NULL;
+	}
+
+	pPix = pScreen->CreatePixmap(pScreen, 0, 0, depth, 0);
+	if (!pPix) {
+		munmap(map, map_size);
+		close(dup_fd);
+		return NULL;
+	}
+
+	if (!pScreen->ModifyPixmapHeader(pPix, width, height, depth, bpp,
+					 (int)strides[0], map)) {
+		pScreen->DestroyPixmap(pPix);
+		munmap(map, map_size);
+		close(dup_fd);
+		return NULL;
+	}
+
+	dp = bcm7429_get_dri3_pix(priv, pPix);
+	if (dp) {
+		dp->is_dri3 = TRUE;
+		dp->fd = dup_fd;
+		dp->map = map;
+		dp->map_size = map_size;
+		dp->stride = strides[0];
+	} else {
+		pScreen->ModifyPixmapHeader(pPix, 0, 0, -1, -1, -1, NULL);
+		pScreen->DestroyPixmap(pPix);
+		munmap(map, map_size);
+		close(dup_fd);
+		return NULL;
+	}
+
+	return pPix;
+}
+
+static PixmapPtr bcm7429_dri3_pixmap_from_fd(ScreenPtr pScreen, int fd,
+					     CARD16 width, CARD16 height,
+					     CARD16 stride, CARD8 depth,
+					     CARD8 bpp)
+{
+	CARD32 s = stride;
+	CARD32 off = 0;
+
+	return bcm7429_dri3_pixmap_from_fds(pScreen, 1, &fd, width, height,
+					    &s, &off, depth, bpp,
+					    DRM_FORMAT_MOD_LINEAR);
+}
+
+static int bcm7429_dri3_fds_from_pixmap(ScreenPtr pScreen, PixmapPtr pPix,
+					int *fds, uint32_t *strides,
+					uint32_t *offsets, uint64_t *modifier)
+{
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	BCM7429Dri3PixPtr dp = bcm7429_get_dri3_pix(priv, pPix);
+	int dup_fd;
+
+	if (!dp || !dp->is_dri3 || dp->fd < 0)
+		return 0;
+
+	dup_fd = fcntl(dp->fd, F_DUPFD_CLOEXEC, 0);
+	if (dup_fd < 0)
+		return 0;
+
+	fds[0] = dup_fd;
+	strides[0] = dp->stride;
+	offsets[0] = 0;
+	*modifier = DRM_FORMAT_MOD_LINEAR;
+	return 1;
+}
+
+static int bcm7429_dri3_fd_from_pixmap(ScreenPtr pScreen, PixmapPtr pPix,
+				       CARD16 *stride, CARD32 *size)
+{
+	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
+	BCM7429Ptr priv = BCM7429PTR(pScrn);
+	BCM7429Dri3PixPtr dp = bcm7429_get_dri3_pix(priv, pPix);
+	int dup_fd;
+
+	if (!dp || !dp->is_dri3 || dp->fd < 0)
+		return -1;
+
+	dup_fd = fcntl(dp->fd, F_DUPFD_CLOEXEC, 0);
+	if (dup_fd < 0)
+		return -1;
+
+	*stride = (CARD16)dp->stride;
+	*size = (CARD32)dp->map_size;
+	return dup_fd;
+}
+
+static int bcm7429_dri3_get_formats(ScreenPtr pScreen, CARD32 *num_formats,
+				    CARD32 **formats)
+{
+	CARD32 *fmts;
+
+	(void)pScreen;
+	fmts = calloc(3, sizeof(CARD32));
+	if (!fmts)
+		return FALSE;
+
+	fmts[0] = DRM_FORMAT_XRGB8888;
+	fmts[1] = DRM_FORMAT_ARGB8888;
+	fmts[2] = DRM_FORMAT_RGB565;
+	*num_formats = 3;
+	*formats = fmts;
+	return TRUE;
+}
+
+static int bcm7429_dri3_get_modifiers(ScreenPtr pScreen, uint32_t format,
+				      uint32_t *num_modifiers,
+				      uint64_t **modifiers)
+{
+	uint64_t *mods;
+
+	(void)pScreen;
+	if (format != DRM_FORMAT_XRGB8888 &&
+	    format != DRM_FORMAT_ARGB8888 &&
+	    format != DRM_FORMAT_RGB565) {
+		*num_modifiers = 0;
+		*modifiers = NULL;
+		return TRUE;
+	}
+
+	mods = calloc(1, sizeof(uint64_t));
+	if (!mods)
+		return FALSE;
+
+	mods[0] = DRM_FORMAT_MOD_LINEAR;
+	*num_modifiers = 1;
+	*modifiers = mods;
+	return TRUE;
+}
+
+static int bcm7429_dri3_get_drawable_modifiers(DrawablePtr draw,
+					       uint32_t format,
+					       uint32_t *num_modifiers,
+					       uint64_t **modifiers)
+{
+	return bcm7429_dri3_get_modifiers(draw->pScreen, format,
+					  num_modifiers, modifiers);
+}
+
+static const dri3_screen_info_rec bcm7429_dri3_info = {
+	.version = 2,
+	.open_client = bcm7429_dri3_open_client,
+	.pixmap_from_fd = bcm7429_dri3_pixmap_from_fd,
+	.fd_from_pixmap = bcm7429_dri3_fd_from_pixmap,
+	.pixmap_from_fds = bcm7429_dri3_pixmap_from_fds,
+	.fds_from_pixmap = bcm7429_dri3_fds_from_pixmap,
+	.get_formats = bcm7429_dri3_get_formats,
+	.get_modifiers = bcm7429_dri3_get_modifiers,
+	.get_drawable_modifiers = bcm7429_dri3_get_drawable_modifiers,
+};
+
+static Bool bcm7429_init_dri3(ScreenPtr pScreen, ScrnInfoPtr pScrn,
+			      BCM7429Ptr priv)
+{
+	pfn_dri3_screen_init fn_dri3_init;
+#ifdef PRESENT
+	pfn_present_screen_init fn_present_init;
+#endif
+	int i;
+
+	priv->drm_render_node[0] = '\0';
+	for (i = 128; i < 132; i++) {
+		char path[32];
+
+		snprintf(path, sizeof(path), "/dev/dri/renderD%d", i);
+		if (access(path, R_OK | W_OK) == 0) {
+			strncpy(priv->drm_render_node, path,
+				sizeof(priv->drm_render_node) - 1);
+			priv->drm_render_node[sizeof(priv->drm_render_node) - 1] = '\0';
+			break;
+		}
+	}
+
+	if (!priv->drm_render_node[0]) {
+		xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+			   "No /dev/dri/renderD* node found; DRI3 3D acceleration disabled\n");
+		return FALSE;
+	}
+
+	fn_dri3_init = (pfn_dri3_screen_init)LoaderSymbol("dri3_screen_init");
+	if (!fn_dri3_init) {
+		xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+			   "X server lacks dri3_screen_init; DRI3 disabled\n");
+		return FALSE;
+	}
+
+	if (!dixRegisterPrivateKey(&priv->dri3_pix_key, PRIVATE_PIXMAP,
+				   sizeof(BCM7429Dri3PixRec))) {
+		xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+			   "Failed to register DRI3 pixmap private key\n");
+		return FALSE;
+	}
+
+	if (!fn_dri3_init(pScreen, &bcm7429_dri3_info)) {
+		xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+			   "dri3_screen_init failed\n");
+		return FALSE;
+	}
+
+#ifdef PRESENT
+	fn_present_init = (pfn_present_screen_init)LoaderSymbol("present_screen_init");
+	if (fn_present_init)
+		fn_present_init(pScreen, NULL);
+#endif
+
+	priv->DestroyPixmap = pScreen->DestroyPixmap;
+	pScreen->DestroyPixmap = bcm7429_dri3_destroy_pixmap;
+
+	priv->SourceValidate = pScreen->SourceValidate;
+	pScreen->SourceValidate = bcm7429_dri3_source_validate;
+
+	priv->dri3_enabled = TRUE;
+	xf86DrvMsg(pScrn->scrnIndex, X_INFO,
+		   "BCM7429 DRI3 + Present enabled via %s (linear DMA-BUF -> M2MC EXA)\n",
+		   priv->drm_render_node);
+	return TRUE;
+}
+#endif /* DRI3 */
+
 static Bool bcm7429_close_screen(ScreenPtr pScreen)
 {
 	ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
@@ -1925,6 +2322,14 @@ static Bool bcm7429_close_screen(ScreenPtr pScreen)
 		free(priv->exa);
 		priv->exa = NULL;
 	}
+
+#ifdef DRI3
+	if (priv->dri3_enabled) {
+		pScreen->DestroyPixmap = priv->DestroyPixmap;
+		pScreen->SourceValidate = priv->SourceValidate;
+		priv->dri3_enabled = FALSE;
+	}
+#endif
 
 	if (priv->fbmem && priv->fbmem != MAP_FAILED) {
 		munmap(priv->fbmem, priv->fbmem_len);
@@ -2045,6 +2450,11 @@ static Bool bcm7429_screen_init(ScreenPtr pScreen, int argc, char **argv)
 		if (priv->xv_buf_size > 0)
 			bcm7429_init_xv(pScreen, pScrn, priv);
 	}
+
+#ifdef DRI3
+	if (priv->use_dri3)
+		bcm7429_init_dri3(pScreen, pScrn, priv);
+#endif
 
 	miDCInitialize(pScreen, xf86GetPointerScreenFuncs());
 
@@ -2168,6 +2578,7 @@ static Bool bcm7429_pre_init(ScrnInfoPtr pScrn, int flags)
 	priv->use_exa = xf86ReturnOptValBool(priv->options, OPTION_ACCEL, TRUE);
 	priv->use_composite = xf86ReturnOptValBool(priv->options,
 						   OPTION_COMPOSITE, TRUE);
+	priv->use_dri3 = xf86ReturnOptValBool(priv->options, OPTION_DRI3, TRUE);
 
 	priv->line_length = (int)priv->fix.line_length;
 	if (!priv->line_length)

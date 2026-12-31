@@ -102,6 +102,8 @@ GUI_APPS = {
     "gpicview",
     "lxmenu-data",
     "bcm7429-settings",
+    "mesa3d-demos",
+    "glmark2",
 }
 
 MEDIA_PKGS = {
