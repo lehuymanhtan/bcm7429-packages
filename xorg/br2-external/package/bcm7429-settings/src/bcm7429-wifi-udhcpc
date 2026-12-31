@@ -1,0 +1,53 @@
+#!/bin/sh
+# BusyBox udhcpc script for Wi-Fi interfaces on BCM7429 Linux.
+# Installs Wi-Fi default route with metric 300 so wired Ethernet (eth0)
+# retains priority when both interfaces are connected simultaneously.
+
+[ -z "$1" ] && exit 1
+
+RESOLV_CONF="/etc/resolv.conf"
+WIFI_METRIC=300
+
+case "$1" in
+    deconfig)
+        ifconfig "$interface" 0.0.0.0 2>/dev/null || true
+        ip route del default dev "$interface" 2>/dev/null || true
+        ;;
+    renew|bound)
+        ifconfig "$interface" "$ip" ${broadcast:+broadcast "$broadcast"} ${subnet:+netmask "$subnet"} up
+
+        if [ -n "$router" ]; then
+            # Remove previous default routes for this Wi-Fi interface only
+            while ip route del default dev "$interface" 2>/dev/null; do :; done
+            m="$WIFI_METRIC"
+            for r in $router; do
+                ip route add default via "$r" dev "$interface" metric "$m" 2>/dev/null || \
+                    route add default gw "$r" dev "$interface" metric "$m" 2>/dev/null || true
+                m=$((m + 1))
+            done
+        fi
+
+        if [ -n "$dns" ]; then
+            # Keep existing nameservers if eth0 is up and already configured,
+            # otherwise write Wi-Fi DNS servers cleanly.
+            eth_up=0
+            [ "$(cat /sys/class/net/eth0/operstate 2>/dev/null)" = "up" ] && eth_up=1
+            if [ "$eth_up" -eq 0 ] || [ ! -s "$RESOLV_CONF" ]; then
+                tmp="${RESOLV_CONF}.wifi.$$"
+                : > "$tmp"
+                [ -n "$domain" ] && echo "search $domain" >> "$tmp"
+                for d in $dns; do
+                    echo "nameserver $d" >> "$tmp"
+                done
+                mv -f "$tmp" "$RESOLV_CONF"
+            else
+                for d in $dns; do
+                    grep -q "^nameserver[[:space:]]\+${d}$" "$RESOLV_CONF" 2>/dev/null || \
+                        echo "nameserver $d" >> "$RESOLV_CONF"
+                done
+            fi
+        fi
+        ;;
+esac
+
+exit 0

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Boot-time Wi-Fi auto-connect helper (delegates to bcm7429-wifi-mgr)
+
+MGR="/usr/sbin/bcm7429-wifi-mgr"
+[ -x "$MGR" ] || exit 0
+
+case "$1" in
+  start)
+    "$MGR" boot
+    ;;
+  stop)
+    "$MGR" stop-all
+    ;;
+  restart)
+    "$MGR" stop-all
+    sleep 1
+    "$MGR" boot
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|restart}"
+    exit 1
+    ;;
+esac

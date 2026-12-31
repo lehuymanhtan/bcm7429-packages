@@ -1,0 +1,3 @@
+# Hotplug auto-connect and cleanup for USB Wi-Fi adapters on BCM7429
+ACTION=="add", SUBSYSTEM=="net", ENV{DEVTYPE}=="wlan", RUN+="/usr/sbin/bcm7429-wifi-mgr hotplug-add %k"
+ACTION=="remove", SUBSYSTEM=="net", ENV{DEVTYPE}=="wlan", RUN+="/usr/sbin/bcm7429-wifi-mgr hotplug-remove %k"

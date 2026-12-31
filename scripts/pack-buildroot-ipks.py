@@ -429,6 +429,10 @@ def main() -> int:
             "#!/bin/sh\n"
             "[ -x /usr/lib/vlc/vlc-cache-gen ] && /usr/lib/vlc/vlc-cache-gen /usr/lib/vlc/plugins 2>/dev/null || true\n"
         ),
+        "bcm7429-settings": (
+            "#!/bin/sh\n"
+            "command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules 2>/dev/null || true\n"
+        ),
     }
 
     # 3. Pack each individual package as its own .ipk

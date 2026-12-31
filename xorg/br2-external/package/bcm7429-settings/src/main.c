@@ -23,6 +23,7 @@
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
@@ -49,6 +50,7 @@
 #define INTERFACES_PATH        "/etc/network/interfaces"
 #define RESOLV_CONF_PATH       "/etc/resolv.conf"
 #define XKB_CONF_PATH          "/etc/X11/xorg.conf.d/20-bcm7429-keyboard.conf"
+#define WPA_CONF_PATH          "/etc/wpa_supplicant/wpa_supplicant.conf"
 
 typedef struct {
 	const char *label;
@@ -131,6 +133,37 @@ typedef struct {
 	GtkWidget *mask_entry;
 	GtkWidget *gw_entry;
 	GtkWidget *dns_entry;
+
+	/* Wi-Fi page (shown only when a wireless interface exists) */
+	GtkWidget *main_stack;
+	GtkWidget *wifi_page_sw;
+	GtkWidget *wifi_iface_combo;
+	GtkWidget *wifi_enable_switch;
+	GtkWidget *wifi_auto_switch;
+	GtkWidget *wifi_status_label;
+	GtkWidget *wifi_tools_banner;
+	GtkWidget *wifi_controls_box;
+	GtkWidget *wifi_scan_btn;
+	GtkWidget *wifi_connect_btn;
+	GtkWidget *wifi_disconnect_btn;
+	GtkWidget *wifi_forget_btn;
+	GtkWidget *wifi_tree;
+	GtkListStore *wifi_store;
+	char wifi_iface[32];
+	char wifi_ifaces_sig[128];
+	char wifi_connected_ssid[128];
+	gboolean wifi_scanning;
+	gboolean wifi_updating_ui;
+	GPid wifi_scan_pid;
+	GIOChannel *wifi_scan_chan;
+	GString *wifi_scan_buf;
+	guint wifi_scan_io_id;
+	guint wifi_scan_watch_id;
+	guint wifi_conn_poll_id;
+	guint wifi_hotplug_id;
+	int wifi_conn_ticks;
+	char wifi_target_ssid[128];
+	gboolean wifi_dhcp_started;
 
 	/* Date & Time page */
 	GtkWidget *clock_label;
@@ -255,6 +288,14 @@ static gboolean conf_get_value(const char *key, char *out, size_t outsz)
 	return FALSE;
 }
 
+static void append_conf_kv(GString *out, const char *key, const char *val)
+{
+	if (strpbrk(val, " \t'\""))
+		g_string_append_printf(out, "%s=\"%s\"\n", key, val);
+	else
+		g_string_append_printf(out, "%s=%s\n", key, val);
+}
+
 static gboolean conf_set_value(const char *key, const char *val)
 {
 	GString *out = g_string_new("");
@@ -269,7 +310,7 @@ static gboolean conf_set_value(const char *key, const char *val)
 			snprintf(check, sizeof(check), "%s", line);
 			trim_whitespace(check);
 			if (strncmp(check, key, klen) == 0 && check[klen] == '=') {
-				g_string_append_printf(out, "%s=%s\n", key, val);
+				append_conf_kv(out, key, val);
 				replaced = TRUE;
 			} else {
 				g_string_append(out, line);
@@ -281,7 +322,7 @@ static gboolean conf_set_value(const char *key, const char *val)
 	}
 
 	if (!replaced)
-		g_string_append_printf(out, "%s=%s\n", key, val);
+		append_conf_kv(out, key, val);
 
 	gboolean ok = write_text_file(SETTINGS_CONF_PATH, out->str, 0644);
 	g_string_free(out, TRUE);
@@ -935,19 +976,65 @@ static GtkWidget *build_display_page(AppState *app)
 
 /* ==================== Page 2: Network ==================== */
 
-static void get_eth0_summary(char *ip_out, size_t ipsz, char *mac_out, size_t macsz,
-			     char *state_out, size_t stsz)
+static void run_shell_log_dialog(AppState *app, const char *title, const char *shell_cmd);
+static void wifi_refresh_interfaces_visibility(AppState *app);
+
+static gboolean is_wifi_interface(const char *ifname)
+{
+	char p1[160], p2[160];
+	struct stat st;
+
+	if (!ifname || !ifname[0] || ifname[0] == '.' || strcmp(ifname, "lo") == 0)
+		return FALSE;
+	snprintf(p1, sizeof(p1), "/sys/class/net/%s/wireless", ifname);
+	snprintf(p2, sizeof(p2), "/sys/class/net/%s/phy80211", ifname);
+	return (stat(p1, &st) == 0) || (stat(p2, &st) == 0);
+}
+
+static GPtrArray *detect_wifi_interfaces(void)
+{
+	GPtrArray *list = g_ptr_array_new_with_free_func(g_free);
+	DIR *d = opendir("/sys/class/net");
+	struct dirent *ent;
+
+	if (!d)
+		return list;
+	while ((ent = readdir(d)) != NULL) {
+		if (is_wifi_interface(ent->d_name))
+			g_ptr_array_add(list, g_strdup(ent->d_name));
+	}
+	closedir(d);
+
+	/* Simple deterministic alphabetical sort */
+	for (guint i = 0; i < list->len; i++) {
+		for (guint j = i + 1; j < list->len; j++) {
+			if (strcmp(list->pdata[i], list->pdata[j]) > 0) {
+				gpointer tmp = list->pdata[i];
+				list->pdata[i] = list->pdata[j];
+				list->pdata[j] = tmp;
+			}
+		}
+	}
+	return list;
+}
+
+static void get_iface_summary(const char *iface, char *ip_out, size_t ipsz,
+			      char *mac_out, size_t macsz,
+			      char *state_out, size_t stsz)
 {
 	char *out = NULL;
-	const char *argv[] = { "ifconfig", "eth0", NULL };
+	char sys_mac[160], sys_state[160];
+	const char *argv[] = { "ifconfig", iface, NULL };
 
 	snprintf(ip_out, ipsz, "Not assigned");
 	snprintf(mac_out, macsz, "Unknown");
 	snprintf(state_out, stsz, "unknown");
 
-	if (read_text_file("/sys/class/net/eth0/address", mac_out, macsz))
+	snprintf(sys_mac, sizeof(sys_mac), "/sys/class/net/%s/address", iface);
+	snprintf(sys_state, sizeof(sys_state), "/sys/class/net/%s/operstate", iface);
+	if (read_text_file(sys_mac, mac_out, macsz))
 		trim_whitespace(mac_out);
-	if (read_text_file("/sys/class/net/eth0/operstate", state_out, stsz))
+	if (read_text_file(sys_state, state_out, stsz))
 		trim_whitespace(state_out);
 
 	if (run_cmd_capture(argv, &out, NULL) && out) {
@@ -960,9 +1047,25 @@ static void get_eth0_summary(char *ip_out, size_t ipsz, char *mac_out, size_t ma
 				i++;
 			}
 			ip_out[i] = '\0';
+		} else if ((p = strstr(out, "inet ")) != NULL) {
+			p += 5;
+			while (*p == ' ')
+				p++;
+			size_t i = 0;
+			while (p[i] && !isspace((unsigned char)p[i]) && p[i] != '/' && i + 1 < ipsz) {
+				ip_out[i] = p[i];
+				i++;
+			}
+			ip_out[i] = '\0';
 		}
 	}
 	g_free(out);
+}
+
+static void get_eth0_summary(char *ip_out, size_t ipsz, char *mac_out, size_t macsz,
+			     char *state_out, size_t stsz)
+{
+	get_iface_summary("eth0", ip_out, ipsz, mac_out, macsz, state_out, stsz);
 }
 
 static void refresh_network_status(AppState *app)
@@ -989,11 +1092,24 @@ static void refresh_network_status(AppState *app)
 		g_string_free(ds, TRUE);
 	}
 
-	char summary[512];
-	snprintf(summary, sizeof(summary),
-		 "Interface: eth0 (%s)   |   IPv4: %s\nMAC: %s   |   DNS: %s",
-		 state, ip, mac, dns);
-	gtk_label_set_text(GTK_LABEL(app->net_status_label), summary);
+	GString *summary = g_string_new("");
+	g_string_append_printf(summary,
+			       "Ethernet: eth0 (%s)   |   IPv4: %s\nMAC: %s   |   DNS: %s",
+			       state, ip, mac, dns);
+
+	GPtrArray *wifis = detect_wifi_interfaces();
+	for (guint i = 0; i < wifis->len; i++) {
+		const char *wif = wifis->pdata[i];
+		char wip[64], wmac[64], wstate[32];
+		get_iface_summary(wif, wip, sizeof(wip), wmac, sizeof(wmac), wstate, sizeof(wstate));
+		g_string_append_printf(summary,
+				       "\nWi-Fi: %s (%s)   |   IPv4: %s   |   MAC: %s",
+				       wif, wstate, wip, wmac);
+	}
+	g_ptr_array_free(wifis, TRUE);
+
+	gtk_label_set_text(GTK_LABEL(app->net_status_label), summary->str);
+	g_string_free(summary, TRUE);
 }
 
 static void update_static_entries_sensitivity(AppState *app)
@@ -1179,9 +1295,11 @@ static void on_net_mode_changed(GtkComboBox *cb, gpointer data)
 
 static void on_net_refresh_clicked(GtkButton *btn, gpointer data)
 {
+	AppState *app = data;
 	(void)btn;
-	refresh_network_status(data);
-	set_status(data, "Network status refreshed.");
+	wifi_refresh_interfaces_visibility(app);
+	refresh_network_status(app);
+	set_status(app, "Network status refreshed.");
 }
 
 static GtkWidget *build_network_page(AppState *app)
@@ -1254,6 +1372,1487 @@ static GtkWidget *build_network_page(AppState *app)
 	gtk_box_pack_start(GTK_BOX(box), card1, FALSE, FALSE, 0);
 
 	load_network_config(app);
+	return box;
+}
+
+/* ==================== Page 2b: Wi-Fi ==================== */
+
+enum {
+	WIFI_COL_SSID = 0,
+	WIFI_COL_SECURITY,
+	WIFI_COL_BAND,
+	WIFI_COL_SIGNAL,
+	WIFI_COL_STATUS,
+	WIFI_COL_DBM,
+	WIFI_COL_SAVED,
+	WIFI_COL_CONNECTED,
+	WIFI_N_COLS
+};
+
+typedef struct {
+	char ssid[128];
+	char security[24];
+	char band[16];
+	int dbm;
+	int freq;
+	gboolean is_saved;
+	gboolean is_connected;
+} WifiScanEntry;
+
+static gboolean wifi_has_program(const char *prog)
+{
+	char *p = g_find_program_in_path(prog);
+	if (p) {
+		g_free(p);
+		return TRUE;
+	}
+	char sbin[128];
+	snprintf(sbin, sizeof(sbin), "/usr/sbin/%s", prog);
+	if (access(sbin, X_OK) == 0)
+		return TRUE;
+	snprintf(sbin, sizeof(sbin), "/sbin/%s", prog);
+	return access(sbin, X_OK) == 0;
+}
+
+static gboolean wifi_iface_is_up(const char *iface)
+{
+	char path[160], buf[64];
+	unsigned int flags = 0;
+
+	if (!iface || !iface[0])
+		return FALSE;
+	snprintf(path, sizeof(path), "/sys/class/net/%s/flags", iface);
+	if (read_text_file(path, buf, sizeof(buf)) && sscanf(buf, "0x%x", &flags) == 1)
+		return (flags & 0x1U) != 0; /* IFF_UP */
+	return FALSE;
+}
+
+static void wifi_set_iface_up(const char *iface, gboolean up)
+{
+	if (!iface || !iface[0])
+		return;
+	const char *argv[] = { "ifconfig", iface, up ? "up" : "down", NULL };
+	if (!run_cmd_capture(argv, NULL, NULL)) {
+		const char *argv2[] = { "ip", "link", "set", iface, up ? "up" : "down", NULL };
+		run_cmd_capture(argv2, NULL, NULL);
+	}
+}
+
+static void wifi_kill_pidfile(const char *pidfile)
+{
+	char buf[64];
+	if (read_text_file(pidfile, buf, sizeof(buf))) {
+		long pid = strtol(buf, NULL, 10);
+		if (pid > 1)
+			kill((pid_t)pid, SIGTERM);
+	}
+	unlink(pidfile);
+}
+
+static void wifi_stop_daemons(const char *iface)
+{
+	char pidfile[128];
+
+	if (!iface || !iface[0])
+		return;
+	snprintf(pidfile, sizeof(pidfile), "/var/run/udhcpc.%s.pid", iface);
+	wifi_kill_pidfile(pidfile);
+	snprintf(pidfile, sizeof(pidfile), "/var/run/wpa_supplicant-%s.pid", iface);
+	wifi_kill_pidfile(pidfile);
+
+	/* Also cleanly ask wpa_cli to terminate if started externally without our pidfile */
+	const char *argv[] = { "/usr/sbin/wpa_cli", "-i", iface, "terminate", NULL };
+	run_cmd_capture(argv, NULL, NULL);
+}
+
+static void wifi_get_link_info(const char *iface, char *ssid_out, size_t ssidsz,
+			       int *dbm_out, int *freq_out, char *wpa_state_out, size_t stsz)
+{
+	char *out = NULL;
+
+	ssid_out[0] = '\0';
+	*dbm_out = 0;
+	*freq_out = 0;
+	if (wpa_state_out && stsz > 0)
+		wpa_state_out[0] = '\0';
+
+	if (!iface || !iface[0])
+		return;
+
+	if (wifi_has_program("iw")) {
+		const char *argv[] = { "/usr/sbin/iw", "dev", iface, "link", NULL };
+		if (run_cmd_capture(argv, &out, NULL) && out) {
+			char **lines = g_strsplit(out, "\n", -1);
+			for (int i = 0; lines && lines[i]; i++) {
+				char *ln = lines[i];
+				trim_whitespace(ln);
+				if (g_str_has_prefix(ln, "SSID: ")) {
+					snprintf(ssid_out, ssidsz, "%s", ln + 6);
+				} else if (g_str_has_prefix(ln, "freq: ")) {
+					*freq_out = atoi(ln + 6);
+				} else if (g_str_has_prefix(ln, "signal: ")) {
+					*dbm_out = atoi(ln + 8);
+				}
+			}
+			g_strfreev(lines);
+		}
+		g_free(out);
+		out = NULL;
+	}
+
+	if (wifi_has_program("wpa_cli")) {
+		const char *argv[] = { "/usr/sbin/wpa_cli", "-i", iface, "status", NULL };
+		if (run_cmd_capture(argv, &out, NULL) && out) {
+			char **lines = g_strsplit(out, "\n", -1);
+			for (int i = 0; lines && lines[i]; i++) {
+				char *ln = lines[i];
+				trim_whitespace(ln);
+				if (g_str_has_prefix(ln, "ssid=") && !ssid_out[0]) {
+					snprintf(ssid_out, ssidsz, "%s", ln + 5);
+				} else if (g_str_has_prefix(ln, "freq=") && *freq_out == 0) {
+					*freq_out = atoi(ln + 5);
+				} else if (g_str_has_prefix(ln, "wpa_state=") && wpa_state_out && stsz > 0) {
+					snprintf(wpa_state_out, stsz, "%s", ln + 10);
+				}
+			}
+			g_strfreev(lines);
+		}
+		g_free(out);
+	}
+}
+
+static void wpa_escape_append(GString *dst, const char *s)
+{
+	g_string_append_c(dst, '"');
+	for (const char *p = s; *p; p++) {
+		if (*p == '\\' || *p == '"')
+			g_string_append_c(dst, '\\');
+		g_string_append_c(dst, *p);
+	}
+	g_string_append_c(dst, '"');
+}
+
+static gboolean parse_wpa_quoted_value(const char *val, char *out, size_t outsz)
+{
+	size_t i = 0;
+	const char *p = val;
+
+	while (*p && isspace((unsigned char)*p))
+		p++;
+	if (*p != '"')
+		return FALSE;
+	p++;
+	while (*p && *p != '"' && i + 1 < outsz) {
+		if (*p == '\\' && p[1]) {
+			p++;
+		}
+		out[i++] = *p++;
+	}
+	out[i] = '\0';
+	return *p == '"';
+}
+
+static GHashTable *wpa_load_saved_ssids(void)
+{
+	GHashTable *set = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	FILE *f = fopen(WPA_CONF_PATH, "r");
+	char line[512];
+	gboolean in_net = FALSE;
+
+	if (!f)
+		return set;
+
+	while (fgets(line, sizeof(line), f)) {
+		trim_whitespace(line);
+		if (g_str_has_prefix(line, "network={")) {
+			in_net = TRUE;
+			continue;
+		}
+		if (in_net && strcmp(line, "}") == 0) {
+			in_net = FALSE;
+			continue;
+		}
+		if (in_net && g_str_has_prefix(line, "ssid=")) {
+			char ssid[128];
+			if (parse_wpa_quoted_value(line + 5, ssid, sizeof(ssid)) && ssid[0])
+				g_hash_table_add(set, g_strdup(ssid));
+		}
+	}
+	fclose(f);
+	return set;
+}
+
+static gboolean is_hex64(const char *s)
+{
+	if (!s || strlen(s) != 64)
+		return FALSE;
+	for (int i = 0; i < 64; i++) {
+		if (!isxdigit((unsigned char)s[i]))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * Rewrite /etc/wpa_supplicant/wpa_supplicant.conf preserving unrelated settings
+ * and other saved networks.
+ *   - remove_only == TRUE: removes the block for target_ssid.
+ *   - psk == NULL && !remove_only: promotes existing saved block for target_ssid
+ *     to highest priority (10) without changing its stored psk.
+ *   - otherwise: inserts or replaces the block for target_ssid with priority=10.
+ */
+static gboolean wpa_conf_update_network(const char *target_ssid, const char *psk,
+					const char *security, gboolean hidden,
+					gboolean remove_only)
+{
+	GString *header = g_string_new("");
+	GPtrArray *blocks = g_ptr_array_new_with_free_func(g_free);
+	gboolean has_ctrl = FALSE, has_update = FALSE;
+	char *existing_target_block = NULL;
+
+	FILE *f = fopen(WPA_CONF_PATH, "r");
+	if (f) {
+		char line[512];
+		gboolean in_net = FALSE;
+		GString *cur = NULL;
+		char cur_ssid[128] = "";
+
+		while (fgets(line, sizeof(line), f)) {
+			char check[512];
+			snprintf(check, sizeof(check), "%s", line);
+			trim_whitespace(check);
+
+			if (!in_net) {
+				if (g_str_has_prefix(check, "network={")) {
+					in_net = TRUE;
+					cur = g_string_new("network={\n");
+					cur_ssid[0] = '\0';
+				} else {
+					if (g_str_has_prefix(check, "ctrl_interface="))
+						has_ctrl = TRUE;
+					if (g_str_has_prefix(check, "update_config="))
+						has_update = TRUE;
+					if (check[0] != '\0')
+						g_string_append_printf(header, "%s\n", check);
+				}
+			} else {
+				if (strcmp(check, "}") == 0) {
+					g_string_append(cur, "}\n");
+					if (cur_ssid[0] && strcmp(cur_ssid, target_ssid) == 0) {
+						g_free(existing_target_block);
+						existing_target_block = g_string_free(cur, FALSE);
+					} else {
+						g_ptr_array_add(blocks, g_string_free(cur, FALSE));
+					}
+					cur = NULL;
+					in_net = FALSE;
+				} else {
+					if (g_str_has_prefix(check, "ssid="))
+						parse_wpa_quoted_value(check + 5, cur_ssid, sizeof(cur_ssid));
+					if (g_str_has_prefix(check, "priority="))
+						continue; /* normalize priorities below */
+					if (check[0] != '\0')
+						g_string_append_printf(cur, "    %s\n", check);
+				}
+			}
+		}
+		if (cur)
+			g_string_free(cur, TRUE);
+		fclose(f);
+	}
+
+	GString *out = g_string_new("");
+	if (!has_ctrl)
+		g_string_append(out, "ctrl_interface=/var/run/wpa_supplicant\n");
+	if (!has_update)
+		g_string_append(out, "update_config=1\n");
+	if (header->len > 0)
+		g_string_append(out, header->str);
+	g_string_append_c(out, '\n');
+
+	/* Re-emit other saved networks with lower priority=1 */
+	for (guint i = 0; i < blocks->len; i++) {
+		const char *blk = blocks->pdata[i];
+		const char *end = strrchr(blk, '}');
+		if (end) {
+			g_string_append_len(out, blk, (gssize)(end - blk));
+			g_string_append(out, "    priority=1\n}\n\n");
+		}
+	}
+
+	if (!remove_only) {
+		if (!psk && existing_target_block) {
+			const char *end = strrchr(existing_target_block, '}');
+			if (end) {
+				g_string_append_len(out, existing_target_block,
+						    (gssize)(end - existing_target_block));
+				g_string_append(out, "    priority=10\n}\n");
+			}
+		} else {
+			g_string_append(out, "network={\n    ssid=");
+			wpa_escape_append(out, target_ssid);
+			g_string_append_c(out, '\n');
+			if (hidden)
+				g_string_append(out, "    scan_ssid=1\n");
+
+			if (!security || strcmp(security, "Open") == 0) {
+				g_string_append(out, "    key_mgmt=NONE\n");
+			} else if (strcmp(security, "WEP") == 0) {
+				g_string_append(out, "    key_mgmt=NONE\n    wep_tx_keyidx=0\n    wep_key0=");
+				wpa_escape_append(out, psk ? psk : "");
+				g_string_append_c(out, '\n');
+			} else {
+				if (strcmp(security, "WPA3") == 0) {
+					g_string_append(out, "    key_mgmt=SAE\n    ieee80211w=2\n");
+				} else if (strcmp(security, "WPA2/WPA3") == 0) {
+					g_string_append(out, "    key_mgmt=WPA-PSK SAE\n    ieee80211w=1\n");
+				} else {
+					g_string_append(out, "    key_mgmt=WPA-PSK\n");
+				}
+				if (psk && is_hex64(psk)) {
+					g_string_append_printf(out, "    psk=%s\n", psk);
+				} else {
+					g_string_append(out, "    psk=");
+					wpa_escape_append(out, psk ? psk : "");
+					g_string_append_c(out, '\n');
+				}
+			}
+			g_string_append(out, "    priority=10\n}\n");
+		}
+	}
+
+	gboolean ok = write_text_file(WPA_CONF_PATH, out->str, 0600);
+	g_free(existing_target_block);
+	g_ptr_array_free(blocks, TRUE);
+	g_string_free(header, TRUE);
+	g_string_free(out, TRUE);
+	return ok;
+}
+
+static void wifi_cancel_scan(AppState *app)
+{
+	if (app->wifi_scan_io_id) {
+		g_source_remove(app->wifi_scan_io_id);
+		app->wifi_scan_io_id = 0;
+	}
+	if (app->wifi_scan_chan) {
+		g_io_channel_unref(app->wifi_scan_chan);
+		app->wifi_scan_chan = NULL;
+	}
+	if (app->wifi_scan_watch_id) {
+		g_source_remove(app->wifi_scan_watch_id);
+		app->wifi_scan_watch_id = 0;
+	}
+	if (app->wifi_scan_pid) {
+		kill(app->wifi_scan_pid, SIGTERM);
+		g_spawn_close_pid(app->wifi_scan_pid);
+		app->wifi_scan_pid = 0;
+	}
+	if (app->wifi_scan_buf) {
+		g_string_free(app->wifi_scan_buf, TRUE);
+		app->wifi_scan_buf = NULL;
+	}
+	app->wifi_scanning = FALSE;
+}
+
+static void wifi_update_selection_buttons(AppState *app)
+{
+	if (!app->wifi_tree)
+		return;
+	GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(app->wifi_tree));
+	GtkTreeModel *model = NULL;
+	GtkTreeIter iter;
+	gboolean has_sel = gtk_tree_selection_get_selected(sel, &model, &iter);
+	gboolean is_saved = FALSE;
+
+	if (has_sel)
+		gtk_tree_model_get(model, &iter, WIFI_COL_SAVED, &is_saved, -1);
+
+	gtk_widget_set_sensitive(app->wifi_connect_btn, has_sel);
+	gtk_widget_set_sensitive(app->wifi_forget_btn, has_sel && is_saved);
+}
+
+static void refresh_wifi_status(AppState *app)
+{
+	if (!app->wifi_status_label || !app->wifi_iface[0])
+		return;
+
+	gboolean has_wpa = wifi_has_program("wpa_supplicant");
+	gtk_widget_set_visible(app->wifi_tools_banner, !has_wpa);
+	gtk_widget_set_sensitive(app->wifi_controls_box, has_wpa);
+
+	gboolean is_up = wifi_iface_is_up(app->wifi_iface);
+	app->wifi_updating_ui = TRUE;
+	gtk_switch_set_active(GTK_SWITCH(app->wifi_enable_switch), is_up);
+	app->wifi_updating_ui = FALSE;
+
+	char ip[64], mac[64], oper[32], ssid[128], wpa_st[64];
+	int dbm = 0, freq = 0;
+	get_iface_summary(app->wifi_iface, ip, sizeof(ip), mac, sizeof(mac), oper, sizeof(oper));
+	wifi_get_link_info(app->wifi_iface, ssid, sizeof(ssid), &dbm, &freq, wpa_st, sizeof(wpa_st));
+
+	snprintf(app->wifi_connected_ssid, sizeof(app->wifi_connected_ssid), "%s", ssid);
+
+	char summary[512];
+	if (ssid[0]) {
+		char sig[64] = "";
+		if (dbm < 0)
+			snprintf(sig, sizeof(sig), "   |   Signal: %d dBm", dbm);
+		char frq[48] = "";
+		if (freq > 0)
+			snprintf(frq, sizeof(frq), " (%d MHz)", freq);
+		snprintf(summary, sizeof(summary),
+			 "Interface: %s (%s)   |   IPv4: %s\nConnected: %s%s%s\nMAC: %s",
+			 app->wifi_iface, oper, ip, ssid, sig, frq, mac);
+	} else {
+		snprintf(summary, sizeof(summary),
+			 "Interface: %s (%s)   |   IPv4: %s\nStatus: %s   |   MAC: %s",
+			 app->wifi_iface, is_up ? oper : "disabled", ip,
+			 wpa_st[0] ? wpa_st : (is_up ? "Not connected" : "Radio off"),
+			 mac);
+	}
+	gtk_label_set_text(GTK_LABEL(app->wifi_status_label), summary);
+	gtk_widget_set_sensitive(app->wifi_disconnect_btn, has_wpa && ssid[0] != '\0');
+}
+
+static int wifi_entry_cmp(gconstpointer a, gconstpointer b)
+{
+	const WifiScanEntry *ea = *(const WifiScanEntry *const *)a;
+	const WifiScanEntry *eb = *(const WifiScanEntry *const *)b;
+
+	if (ea->is_connected != eb->is_connected)
+		return eb->is_connected - ea->is_connected;
+	if (ea->is_saved != eb->is_saved)
+		return eb->is_saved - ea->is_saved;
+	return eb->dbm - ea->dbm;
+}
+
+static void wifi_populate_store_from_iw(AppState *app, const char *text)
+{
+	GHashTable *saved = wpa_load_saved_ssids();
+	GHashTable *by_ssid = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+
+	char **lines = g_strsplit(text ? text : "", "\n", -1);
+	WifiScanEntry cur;
+	gboolean have_bss = FALSE;
+	gboolean in_rsn = FALSE, has_rsn = FALSE, has_wpa = FALSE;
+	gboolean has_psk = FALSE, has_sae = FALSE, has_privacy = FALSE;
+
+	#define FLUSH_BSS() do { \
+		if (have_bss && cur.ssid[0]) { \
+			if (has_rsn && has_sae && has_psk) \
+				snprintf(cur.security, sizeof(cur.security), "WPA2/WPA3"); \
+			else if (has_rsn && has_sae) \
+				snprintf(cur.security, sizeof(cur.security), "WPA3"); \
+			else if (has_rsn && has_wpa) \
+				snprintf(cur.security, sizeof(cur.security), "WPA/WPA2"); \
+			else if (has_rsn) \
+				snprintf(cur.security, sizeof(cur.security), "WPA2"); \
+			else if (has_wpa) \
+				snprintf(cur.security, sizeof(cur.security), "WPA"); \
+			else if (has_privacy) \
+				snprintf(cur.security, sizeof(cur.security), "WEP"); \
+			else \
+				snprintf(cur.security, sizeof(cur.security), "Open"); \
+			if (cur.freq >= 4900) \
+				snprintf(cur.band, sizeof(cur.band), "5 GHz"); \
+			else if (cur.freq > 0) \
+				snprintf(cur.band, sizeof(cur.band), "2.4 GHz"); \
+			else \
+				snprintf(cur.band, sizeof(cur.band), "-"); \
+			cur.is_saved = g_hash_table_contains(saved, cur.ssid); \
+			cur.is_connected = (app->wifi_connected_ssid[0] && \
+					    strcmp(cur.ssid, app->wifi_connected_ssid) == 0); \
+			WifiScanEntry *prev = g_hash_table_lookup(by_ssid, cur.ssid); \
+			if (!prev || cur.dbm > prev->dbm) { \
+				WifiScanEntry *copy = g_memdup2(&cur, sizeof(cur)); \
+				g_hash_table_replace(by_ssid, g_strdup(cur.ssid), copy); \
+			} \
+		} \
+	} while (0)
+
+	memset(&cur, 0, sizeof(cur));
+	for (int i = 0; lines && lines[i]; i++) {
+		char *raw = lines[i];
+		if (g_str_has_prefix(raw, "BSS ")) {
+			FLUSH_BSS();
+			memset(&cur, 0, sizeof(cur));
+			cur.dbm = -100;
+			have_bss = TRUE;
+			in_rsn = has_rsn = has_wpa = has_psk = has_sae = has_privacy = FALSE;
+			continue;
+		}
+		if (!have_bss)
+			continue;
+
+		char *ln = raw;
+		int indent = 0;
+		while (*ln == '\t' || *ln == ' ') {
+			indent += (*ln == '\t') ? 4 : 1;
+			ln++;
+		}
+		trim_whitespace(ln);
+		if (indent <= 4 && !g_str_has_prefix(ln, "*"))
+			in_rsn = FALSE;
+
+		if (g_str_has_prefix(ln, "freq: ")) {
+			cur.freq = atoi(ln + 6);
+		} else if (g_str_has_prefix(ln, "signal: ")) {
+			cur.dbm = (int)strtod(ln + 8, NULL);
+		} else if (g_str_has_prefix(ln, "SSID: ")) {
+			const char *s = ln + 6;
+			if (s[0] && strstr(s, "\\x00") == NULL)
+				snprintf(cur.ssid, sizeof(cur.ssid), "%s", s);
+		} else if (g_str_has_prefix(ln, "capability: ")) {
+			if (strstr(ln, "Privacy"))
+				has_privacy = TRUE;
+		} else if (g_str_has_prefix(ln, "RSN:")) {
+			has_rsn = TRUE;
+			in_rsn = TRUE;
+		} else if (g_str_has_prefix(ln, "WPA:")) {
+			has_wpa = TRUE;
+			in_rsn = FALSE;
+		} else if (in_rsn && strstr(ln, "Authentication suites:")) {
+			if (strstr(ln, "SAE"))
+				has_sae = TRUE;
+			if (strstr(ln, "PSK"))
+				has_psk = TRUE;
+		}
+	}
+	FLUSH_BSS();
+	#undef FLUSH_BSS
+	g_strfreev(lines);
+
+	/* Also include connected SSID if scan missed it (e.g. hidden AP) */
+	if (app->wifi_connected_ssid[0] &&
+	    !g_hash_table_contains(by_ssid, app->wifi_connected_ssid)) {
+		WifiScanEntry *e = g_new0(WifiScanEntry, 1);
+		snprintf(e->ssid, sizeof(e->ssid), "%s", app->wifi_connected_ssid);
+		snprintf(e->security, sizeof(e->security), "Saved");
+		snprintf(e->band, sizeof(e->band), "-");
+		e->dbm = -50;
+		e->is_saved = g_hash_table_contains(saved, e->ssid);
+		e->is_connected = TRUE;
+		g_hash_table_replace(by_ssid, g_strdup(e->ssid), e);
+	}
+
+	GPtrArray *arr = g_ptr_array_new();
+	GHashTableIter it;
+	gpointer k, v;
+	g_hash_table_iter_init(&it, by_ssid);
+	while (g_hash_table_iter_next(&it, &k, &v))
+		g_ptr_array_add(arr, v);
+	g_ptr_array_sort(arr, wifi_entry_cmp);
+
+	gtk_list_store_clear(app->wifi_store);
+	for (guint i = 0; i < arr->len; i++) {
+		WifiScanEntry *e = arr->pdata[i];
+		int pct = (e->dbm + 100) * 2;
+		if (pct < 0)
+			pct = 0;
+		if (pct > 100)
+			pct = 100;
+		char sig_str[40];
+		snprintf(sig_str, sizeof(sig_str), "%d%% (%d dBm)", pct, e->dbm);
+		const char *st_str = e->is_connected ? "Connected" : (e->is_saved ? "Saved" : "");
+
+		GtkTreeIter iter;
+		gtk_list_store_append(app->wifi_store, &iter);
+		gtk_list_store_set(app->wifi_store, &iter,
+				   WIFI_COL_SSID, e->ssid,
+				   WIFI_COL_SECURITY, e->security,
+				   WIFI_COL_BAND, e->band,
+				   WIFI_COL_SIGNAL, sig_str,
+				   WIFI_COL_STATUS, st_str,
+				   WIFI_COL_DBM, e->dbm,
+				   WIFI_COL_SAVED, e->is_saved,
+				   WIFI_COL_CONNECTED, e->is_connected,
+				   -1);
+	}
+
+	char msg[128];
+	snprintf(msg, sizeof(msg), "Found %u Wi-Fi network%s on %s.",
+		 arr->len, arr->len == 1 ? "" : "s", app->wifi_iface);
+	set_status(app, msg);
+
+	g_ptr_array_free(arr, TRUE);
+	g_hash_table_destroy(by_ssid);
+	g_hash_table_destroy(saved);
+	wifi_update_selection_buttons(app);
+}
+
+static void wifi_populate_store_from_wpacli(AppState *app, const char *text)
+{
+	GHashTable *saved = wpa_load_saved_ssids();
+	GHashTable *by_ssid = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	char **lines = g_strsplit(text ? text : "", "\n", -1);
+
+	for (int i = 0; lines && lines[i]; i++) {
+		if (i == 0 && g_str_has_prefix(lines[i], "bssid"))
+			continue;
+		char **cols = g_strsplit(lines[i], "\t", 5);
+		if (cols && cols[0] && cols[1] && cols[2] && cols[3] && cols[4]) {
+			char ssid[128];
+			snprintf(ssid, sizeof(ssid), "%s", cols[4]);
+			trim_whitespace(ssid);
+			if (ssid[0]) {
+				WifiScanEntry cur;
+				memset(&cur, 0, sizeof(cur));
+				snprintf(cur.ssid, sizeof(cur.ssid), "%s", ssid);
+				cur.freq = atoi(cols[1]);
+				cur.dbm = atoi(cols[2]);
+				const char *fl = cols[3];
+				if (strstr(fl, "SAE") && strstr(fl, "PSK"))
+					snprintf(cur.security, sizeof(cur.security), "WPA2/WPA3");
+				else if (strstr(fl, "SAE"))
+					snprintf(cur.security, sizeof(cur.security), "WPA3");
+				else if (strstr(fl, "WPA2") && strstr(fl, "WPA-"))
+					snprintf(cur.security, sizeof(cur.security), "WPA/WPA2");
+				else if (strstr(fl, "WPA2"))
+					snprintf(cur.security, sizeof(cur.security), "WPA2");
+				else if (strstr(fl, "WPA"))
+					snprintf(cur.security, sizeof(cur.security), "WPA");
+				else if (strstr(fl, "WEP"))
+					snprintf(cur.security, sizeof(cur.security), "WEP");
+				else
+					snprintf(cur.security, sizeof(cur.security), "Open");
+				snprintf(cur.band, sizeof(cur.band), "%s",
+					 cur.freq >= 4900 ? "5 GHz" : (cur.freq > 0 ? "2.4 GHz" : "-"));
+				cur.is_saved = g_hash_table_contains(saved, cur.ssid);
+				cur.is_connected = (app->wifi_connected_ssid[0] &&
+						    strcmp(cur.ssid, app->wifi_connected_ssid) == 0);
+				WifiScanEntry *prev = g_hash_table_lookup(by_ssid, cur.ssid);
+				if (!prev || cur.dbm > prev->dbm) {
+					WifiScanEntry *copy = g_memdup2(&cur, sizeof(cur));
+					g_hash_table_replace(by_ssid, g_strdup(cur.ssid), copy);
+				}
+			}
+		}
+		g_strfreev(cols);
+	}
+	g_strfreev(lines);
+
+	GPtrArray *arr = g_ptr_array_new();
+	GHashTableIter it;
+	gpointer k, v;
+	g_hash_table_iter_init(&it, by_ssid);
+	while (g_hash_table_iter_next(&it, &k, &v))
+		g_ptr_array_add(arr, v);
+	g_ptr_array_sort(arr, wifi_entry_cmp);
+
+	gtk_list_store_clear(app->wifi_store);
+	for (guint i = 0; i < arr->len; i++) {
+		WifiScanEntry *e = arr->pdata[i];
+		int pct = (e->dbm + 100) * 2;
+		if (pct < 0)
+			pct = 0;
+		if (pct > 100)
+			pct = 100;
+		char sig_str[40];
+		snprintf(sig_str, sizeof(sig_str), "%d%% (%d dBm)", pct, e->dbm);
+		const char *st_str = e->is_connected ? "Connected" : (e->is_saved ? "Saved" : "");
+
+		GtkTreeIter iter;
+		gtk_list_store_append(app->wifi_store, &iter);
+		gtk_list_store_set(app->wifi_store, &iter,
+				   WIFI_COL_SSID, e->ssid,
+				   WIFI_COL_SECURITY, e->security,
+				   WIFI_COL_BAND, e->band,
+				   WIFI_COL_SIGNAL, sig_str,
+				   WIFI_COL_STATUS, st_str,
+				   WIFI_COL_DBM, e->dbm,
+				   WIFI_COL_SAVED, e->is_saved,
+				   WIFI_COL_CONNECTED, e->is_connected,
+				   -1);
+	}
+	char msg[128];
+	snprintf(msg, sizeof(msg), "Found %u Wi-Fi network%s on %s.",
+		 arr->len, arr->len == 1 ? "" : "s", app->wifi_iface);
+	set_status(app, msg);
+
+	g_ptr_array_free(arr, TRUE);
+	g_hash_table_destroy(by_ssid);
+	g_hash_table_destroy(saved);
+	wifi_update_selection_buttons(app);
+}
+
+static gboolean wifi_scan_io_cb(GIOChannel *src, GIOCondition cond, gpointer data)
+{
+	AppState *app = data;
+	if (cond & (G_IO_IN | G_IO_PRI)) {
+		char chunk[1024];
+		gsize nread = 0;
+		while (g_io_channel_read_chars(src, chunk, sizeof(chunk) - 1, &nread, NULL) ==
+		       G_IO_STATUS_NORMAL && nread > 0) {
+			if (app->wifi_scan_buf)
+				g_string_append_len(app->wifi_scan_buf, chunk, (gssize)nread);
+		}
+	}
+	if (cond & (G_IO_HUP | G_IO_ERR | G_IO_NVAL)) {
+		app->wifi_scan_io_id = 0;
+		g_io_channel_unref(src);
+		app->wifi_scan_chan = NULL;
+		return G_SOURCE_REMOVE;
+	}
+	return G_SOURCE_CONTINUE;
+}
+
+static void wifi_scan_done_cb(GPid pid, gint status, gpointer data)
+{
+	AppState *app = data;
+	(void)status;
+
+	app->wifi_scan_watch_id = 0;
+	app->wifi_scan_pid = 0;
+	g_spawn_close_pid(pid);
+
+	/* Drain any remaining bytes on the pipe */
+	if (app->wifi_scan_chan) {
+		char chunk[1024];
+		gsize nread = 0;
+		while (g_io_channel_read_chars(app->wifi_scan_chan, chunk, sizeof(chunk) - 1,
+					       &nread, NULL) == G_IO_STATUS_NORMAL && nread > 0) {
+			if (app->wifi_scan_buf)
+				g_string_append_len(app->wifi_scan_buf, chunk, (gssize)nread);
+		}
+		if (app->wifi_scan_io_id) {
+			g_source_remove(app->wifi_scan_io_id);
+			app->wifi_scan_io_id = 0;
+		}
+		g_io_channel_unref(app->wifi_scan_chan);
+		app->wifi_scan_chan = NULL;
+	}
+
+	app->wifi_scanning = FALSE;
+	gtk_button_set_label(GTK_BUTTON(app->wifi_scan_btn), "Scan Networks");
+	gtk_widget_set_sensitive(app->wifi_scan_btn, TRUE);
+
+	refresh_wifi_status(app);
+	if (app->wifi_scan_buf && app->wifi_scan_buf->len > 0) {
+		if (strstr(app->wifi_scan_buf->str, "BSS "))
+			wifi_populate_store_from_iw(app, app->wifi_scan_buf->str);
+		else
+			wifi_populate_store_from_wpacli(app, app->wifi_scan_buf->str);
+	} else {
+		gtk_list_store_clear(app->wifi_store);
+		set_status(app, "No Wi-Fi networks found (is the interface up?).");
+	}
+
+	if (app->wifi_scan_buf) {
+		g_string_free(app->wifi_scan_buf, TRUE);
+		app->wifi_scan_buf = NULL;
+	}
+}
+
+static void wifi_start_scan(AppState *app)
+{
+	if (!app->wifi_iface[0] || app->wifi_scanning)
+		return;
+
+	wifi_set_iface_up(app->wifi_iface, TRUE);
+	refresh_wifi_status(app);
+
+	char cmd[256];
+	if (wifi_has_program("iw")) {
+		snprintf(cmd, sizeof(cmd),
+			 "/usr/sbin/iw dev %s scan 2>/dev/null || iw dev %s scan 2>/dev/null",
+			 app->wifi_iface, app->wifi_iface);
+	} else if (wifi_has_program("wpa_cli")) {
+		snprintf(cmd, sizeof(cmd),
+			 "/usr/sbin/wpa_cli -i %s scan >/dev/null 2>&1; sleep 2; "
+			 "/usr/sbin/wpa_cli -i %s scan_results 2>/dev/null",
+			 app->wifi_iface, app->wifi_iface);
+	} else {
+		show_error_dialog(app->window, "Wi-Fi scan tools missing",
+				  "Install iw and wpa-supplicant first.");
+		return;
+	}
+
+	int out_fd = -1;
+	const char *argv[] = { "/bin/sh", "-c", cmd, NULL };
+	if (!g_spawn_async_with_pipes(NULL, (char **)argv, NULL,
+				      G_SPAWN_DO_NOT_REAP_CHILD,
+				      NULL, NULL, &app->wifi_scan_pid,
+				      NULL, &out_fd, NULL, NULL)) {
+		set_status(app, "Failed to start Wi-Fi scan.");
+		return;
+	}
+
+	app->wifi_scanning = TRUE;
+	app->wifi_scan_buf = g_string_new("");
+	gtk_button_set_label(GTK_BUTTON(app->wifi_scan_btn), "Scanning...");
+	gtk_widget_set_sensitive(app->wifi_scan_btn, FALSE);
+	set_status(app, "Scanning for nearby Wi-Fi networks...");
+
+	app->wifi_scan_chan = g_io_channel_unix_new(out_fd);
+	g_io_channel_set_encoding(app->wifi_scan_chan, NULL, NULL);
+	g_io_channel_set_flags(app->wifi_scan_chan, G_IO_FLAG_NONBLOCK, NULL);
+	g_io_channel_set_close_on_unref(app->wifi_scan_chan, TRUE);
+	app->wifi_scan_io_id = g_io_add_watch(app->wifi_scan_chan,
+					      G_IO_IN | G_IO_HUP | G_IO_ERR,
+					      wifi_scan_io_cb, app);
+	app->wifi_scan_watch_id = g_child_watch_add(app->wifi_scan_pid,
+						    wifi_scan_done_cb, app);
+}
+
+static gboolean wifi_run_mgr(const char *action, const char *iface)
+{
+	if (access("/usr/sbin/bcm7429-wifi-mgr", X_OK) != 0)
+		return FALSE;
+	const char *argv[] = { "/usr/sbin/bcm7429-wifi-mgr", action, iface, NULL };
+	return run_cmd_capture(argv, NULL, NULL);
+}
+
+static gboolean wifi_read_mgr_state(const char *iface, char *out, size_t outsz)
+{
+	char path[128];
+	if (!iface || !iface[0])
+		return FALSE;
+	snprintf(path, sizeof(path), "/var/run/bcm7429-wifi-%s.state", iface);
+	if (!read_text_file(path, out, outsz))
+		return FALSE;
+	trim_whitespace(out);
+	return out[0] != '\0';
+}
+
+static gboolean wifi_conn_poll_cb(gpointer data)
+{
+	AppState *app = data;
+	char ssid[128], wpa_st[64], mgr_st[192], ip[64], mac[64], oper[32];
+	int dbm = 0, freq = 0;
+
+	if (!app->wifi_iface[0] || !is_wifi_interface(app->wifi_iface)) {
+		app->wifi_conn_poll_id = 0;
+		set_status(app, "Wi-Fi adapter was removed.");
+		return G_SOURCE_REMOVE;
+	}
+
+	app->wifi_conn_ticks++;
+
+	/* Abort immediately if bcm7429-wifi-mgr watchdog detected auth failure */
+	if (wifi_read_mgr_state(app->wifi_iface, mgr_st, sizeof(mgr_st)) &&
+	    g_str_has_prefix(mgr_st, "AUTH_FAILED")) {
+		app->wifi_conn_poll_id = 0;
+		refresh_wifi_status(app);
+		const char *reason = strchr(mgr_st, '|');
+		reason = (reason && reason[1]) ? (reason + 1)
+					       : "Authentication failed (check Wi-Fi password).";
+		set_status(app, reason);
+		show_error_dialog(app->window, "Wi-Fi Authentication Failed", reason);
+		return G_SOURCE_REMOVE;
+	}
+
+	wifi_get_link_info(app->wifi_iface, ssid, sizeof(ssid), &dbm, &freq,
+			   wpa_st, sizeof(wpa_st));
+
+	if (strcmp(wpa_st, "COMPLETED") == 0 || ssid[0]) {
+		if (!app->wifi_dhcp_started) {
+			app->wifi_dhcp_started = TRUE;
+			/* If bcm7429-wifi-mgr/wpa_cli -a isn't present, kick udhcpc directly */
+			if (access("/usr/sbin/bcm7429-wifi-action", X_OK) != 0) {
+				char dpid[128];
+				snprintf(dpid, sizeof(dpid), "/var/run/udhcpc.%s.pid", app->wifi_iface);
+				wifi_kill_pidfile(dpid);
+				const char *dargv[] = { "udhcpc", "-i", app->wifi_iface,
+							"-p", dpid, "-b", "-R", NULL };
+				g_spawn_async(NULL, (char **)dargv, NULL,
+					      G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL |
+					      G_SPAWN_STDERR_TO_DEV_NULL,
+					      NULL, NULL, NULL, NULL);
+			}
+			set_status(app, "Associated! Requesting IPv4 address via DHCP...");
+			return G_SOURCE_CONTINUE;
+		}
+		get_iface_summary(app->wifi_iface, ip, sizeof(ip), mac, sizeof(mac), oper, sizeof(oper));
+		if (strcmp(ip, "Not assigned") != 0 || app->wifi_conn_ticks >= 25) {
+			app->wifi_conn_poll_id = 0;
+			refresh_wifi_status(app);
+			refresh_network_status(app);
+			char msg[256];
+			if (strcmp(ip, "Not assigned") != 0)
+				snprintf(msg, sizeof(msg), "Connected to %s (%s).",
+					 ssid[0] ? ssid : app->wifi_target_ssid, ip);
+			else
+				snprintf(msg, sizeof(msg), "Associated with %s (waiting for DHCP).",
+					 ssid[0] ? ssid : app->wifi_target_ssid);
+			set_status(app, msg);
+			return G_SOURCE_REMOVE;
+		}
+		return G_SOURCE_CONTINUE;
+	}
+
+	if (app->wifi_conn_ticks >= 22) {
+		app->wifi_conn_poll_id = 0;
+		wifi_run_mgr("disconnect", app->wifi_iface);
+		refresh_wifi_status(app);
+		set_status(app, "Wi-Fi connection timed out — aborted.");
+		return G_SOURCE_REMOVE;
+	}
+
+	char msg[256];
+	snprintf(msg, sizeof(msg), "Connecting to %s... (%s)",
+		 app->wifi_target_ssid, wpa_st[0] ? wpa_st : "associating");
+	set_status(app, msg);
+	return G_SOURCE_CONTINUE;
+}
+
+static void wifi_apply_connection(AppState *app, const char *ssid, const char *psk,
+				  const char *security, gboolean hidden)
+{
+	if (!app->wifi_iface[0])
+		return;
+
+	if (!wpa_conf_update_network(ssid, psk, security, hidden, FALSE)) {
+		show_error_dialog(app->window, "Write failed",
+				  "Could not update /etc/wpa_supplicant/wpa_supplicant.conf.");
+		return;
+	}
+
+	conf_set_value("WIFI_IFACE", app->wifi_iface);
+	if (gtk_switch_get_active(GTK_SWITCH(app->wifi_auto_switch)))
+		conf_set_value("WIFI_AUTO", "1");
+
+	if (app->wifi_conn_poll_id) {
+		g_source_remove(app->wifi_conn_poll_id);
+		app->wifi_conn_poll_id = 0;
+	}
+
+	if (!wifi_run_mgr("connect", app->wifi_iface)) {
+		/* Direct fallback if helper script is missing */
+		wifi_stop_daemons(app->wifi_iface);
+		wifi_set_iface_up(app->wifi_iface, TRUE);
+		g_mkdir_with_parents("/var/run/wpa_supplicant", 0755);
+
+		char pidfile[128];
+		snprintf(pidfile, sizeof(pidfile), "/var/run/wpa_supplicant-%s.pid", app->wifi_iface);
+		const char *argv[] = {
+			"/usr/sbin/wpa_supplicant", "-B", "-D", "nl80211",
+			"-i", app->wifi_iface, "-c", WPA_CONF_PATH, "-P", pidfile, NULL
+		};
+		int rc = -1;
+		if (!run_cmd_capture(argv, NULL, &rc)) {
+			const char *argv2[] = {
+				"wpa_supplicant", "-B",
+				"-i", app->wifi_iface, "-c", WPA_CONF_PATH, "-P", pidfile, NULL
+			};
+			if (!run_cmd_capture(argv2, NULL, &rc)) {
+				show_error_dialog(app->window, "wpa_supplicant failed",
+						  "Could not start wpa_supplicant on this Wi-Fi interface.");
+				return;
+			}
+		}
+	}
+
+	snprintf(app->wifi_target_ssid, sizeof(app->wifi_target_ssid), "%s", ssid);
+	app->wifi_conn_ticks = 0;
+	app->wifi_dhcp_started = FALSE;
+	set_status(app, "Starting Wi-Fi association...");
+	app->wifi_conn_poll_id = g_timeout_add_seconds(1, wifi_conn_poll_cb, app);
+}
+
+static void on_show_psk_toggled(GtkToggleButton *tb, gpointer data)
+{
+	gtk_entry_set_visibility(GTK_ENTRY(data), gtk_toggle_button_get_active(tb));
+}
+
+static void wifi_show_connect_dialog(AppState *app, const char *initial_ssid,
+				     const char *initial_sec, gboolean is_saved,
+				     gboolean is_hidden)
+{
+	GtkWidget *dlg = gtk_dialog_new_with_buttons(
+		is_hidden ? "Connect to Hidden Wi-Fi" : "Connect to Wi-Fi Network",
+		GTK_WINDOW(app->window),
+		GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+		"Cancel", GTK_RESPONSE_CANCEL,
+		"Connect", GTK_RESPONSE_ACCEPT,
+		NULL);
+
+	GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+	GtkWidget *g = gtk_grid_new();
+	gtk_grid_set_row_spacing(GTK_GRID(g), 10);
+	gtk_grid_set_column_spacing(GTK_GRID(g), 12);
+	gtk_container_set_border_width(GTK_CONTAINER(g), 14);
+
+	GtkWidget *ssid_entry = gtk_entry_new();
+	gtk_widget_set_hexpand(ssid_entry, TRUE);
+	if (initial_ssid && initial_ssid[0])
+		gtk_entry_set_text(GTK_ENTRY(ssid_entry), initial_ssid);
+	gtk_editable_set_editable(GTK_EDITABLE(ssid_entry), is_hidden);
+
+	GtkWidget *sec_combo = gtk_combo_box_text_new();
+	gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(sec_combo), "WPA2", "WPA / WPA2 Personal");
+	gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(sec_combo), "WPA2/WPA3", "WPA2 / WPA3 Transition");
+	gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(sec_combo), "WPA3", "WPA3 Personal (SAE)");
+	gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(sec_combo), "Open", "Open (No Password)");
+	gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(sec_combo), "WEP", "WEP (Legacy)");
+	if (initial_sec && strcmp(initial_sec, "Open") == 0)
+		gtk_combo_box_set_active_id(GTK_COMBO_BOX(sec_combo), "Open");
+	else if (initial_sec && strcmp(initial_sec, "WPA3") == 0)
+		gtk_combo_box_set_active_id(GTK_COMBO_BOX(sec_combo), "WPA3");
+	else if (initial_sec && strcmp(initial_sec, "WPA2/WPA3") == 0)
+		gtk_combo_box_set_active_id(GTK_COMBO_BOX(sec_combo), "WPA2/WPA3");
+	else if (initial_sec && strcmp(initial_sec, "WEP") == 0)
+		gtk_combo_box_set_active_id(GTK_COMBO_BOX(sec_combo), "WEP");
+	else
+		gtk_combo_box_set_active_id(GTK_COMBO_BOX(sec_combo), "WPA2");
+	gtk_widget_set_sensitive(sec_combo, is_hidden);
+
+	GtkWidget *psk_entry = gtk_entry_new();
+	gtk_entry_set_visibility(GTK_ENTRY(psk_entry), FALSE);
+	gtk_entry_set_activates_default(GTK_ENTRY(psk_entry), TRUE);
+	if (is_saved)
+		gtk_entry_set_placeholder_text(GTK_ENTRY(psk_entry), "Leave blank to use saved password");
+	else
+		gtk_entry_set_placeholder_text(GTK_ENTRY(psk_entry), "Enter Wi-Fi password");
+
+	GtkWidget *show_cb = gtk_check_button_new_with_label("Show password");
+	g_signal_connect(show_cb, "toggled", G_CALLBACK(on_show_psk_toggled), psk_entry);
+
+	gboolean is_open = (initial_sec && strcmp(initial_sec, "Open") == 0 && !is_hidden);
+	gtk_widget_set_sensitive(psk_entry, !is_open);
+	gtk_widget_set_sensitive(show_cb, !is_open);
+
+	gtk_grid_attach(GTK_GRID(g), make_row_label("Network Name (SSID)"), 0, 0, 1, 1);
+	gtk_grid_attach(GTK_GRID(g), ssid_entry, 1, 0, 1, 1);
+	gtk_grid_attach(GTK_GRID(g), make_row_label("Security"), 0, 1, 1, 1);
+	gtk_grid_attach(GTK_GRID(g), sec_combo, 1, 1, 1, 1);
+	gtk_grid_attach(GTK_GRID(g), make_row_label("Password"), 0, 2, 1, 1);
+	gtk_grid_attach(GTK_GRID(g), psk_entry, 1, 2, 1, 1);
+	gtk_grid_attach(GTK_GRID(g), show_cb, 1, 3, 1, 1);
+
+	gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
+	gtk_container_add(GTK_CONTAINER(content), g);
+	gtk_widget_show_all(dlg);
+
+	if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT) {
+		const char *ssid = gtk_entry_get_text(GTK_ENTRY(ssid_entry));
+		const char *sec = gtk_combo_box_get_active_id(GTK_COMBO_BOX(sec_combo));
+		const char *psk = gtk_entry_get_text(GTK_ENTRY(psk_entry));
+
+		if (!ssid || !ssid[0] || strlen(ssid) > 64) {
+			show_error_dialog(app->window, "Invalid SSID",
+					  "Please enter a valid Wi-Fi network name.");
+		} else if (sec && strcmp(sec, "Open") != 0 && (!psk || !psk[0]) && !is_saved) {
+			show_error_dialog(app->window, "Password required",
+					  "Please enter the Wi-Fi password.");
+		} else if (sec && strcmp(sec, "Open") != 0 && strcmp(sec, "WEP") != 0 &&
+			   psk && psk[0] && strlen(psk) < 8) {
+			show_error_dialog(app->window, "Password too short",
+					  "WPA/WPA2/WPA3 passphrases must be at least 8 characters.");
+		} else {
+			const char *use_psk = (psk && psk[0]) ? psk : NULL;
+			wifi_apply_connection(app, ssid, use_psk, sec ? sec : "WPA2", is_hidden);
+		}
+	}
+	gtk_widget_destroy(dlg);
+}
+
+static void on_wifi_connect_clicked(GtkButton *btn, gpointer data)
+{
+	AppState *app = data;
+	(void)btn;
+	GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(app->wifi_tree));
+	GtkTreeModel *model = NULL;
+	GtkTreeIter iter;
+
+	if (!gtk_tree_selection_get_selected(sel, &model, &iter))
+		return;
+
+	char *ssid = NULL, *sec = NULL;
+	gboolean is_saved = FALSE;
+	gtk_tree_model_get(model, &iter,
+			   WIFI_COL_SSID, &ssid,
+			   WIFI_COL_SECURITY, &sec,
+			   WIFI_COL_SAVED, &is_saved,
+			   -1);
+
+	if (ssid && ssid[0]) {
+		if (sec && strcmp(sec, "Open") == 0)
+			wifi_apply_connection(app, ssid, NULL, "Open", FALSE);
+		else
+			wifi_show_connect_dialog(app, ssid, sec, is_saved, FALSE);
+	}
+	g_free(ssid);
+	g_free(sec);
+}
+
+static void on_wifi_row_activated(GtkTreeView *tv, GtkTreePath *path,
+				  GtkTreeViewColumn *col, gpointer data)
+{
+	(void)tv;
+	(void)path;
+	(void)col;
+	on_wifi_connect_clicked(NULL, data);
+}
+
+static void on_wifi_hidden_clicked(GtkButton *btn, gpointer data)
+{
+	(void)btn;
+	wifi_show_connect_dialog(data, "", "WPA2", FALSE, TRUE);
+}
+
+static void on_wifi_disconnect_clicked(GtkButton *btn, gpointer data)
+{
+	AppState *app = data;
+	(void)btn;
+	if (!app->wifi_iface[0])
+		return;
+	if (app->wifi_conn_poll_id) {
+		g_source_remove(app->wifi_conn_poll_id);
+		app->wifi_conn_poll_id = 0;
+	}
+	if (!wifi_run_mgr("disconnect", app->wifi_iface)) {
+		wifi_stop_daemons(app->wifi_iface);
+		const char *argv[] = { "ifconfig", app->wifi_iface, "0.0.0.0", NULL };
+		run_cmd_capture(argv, NULL, NULL);
+	}
+	refresh_wifi_status(app);
+	refresh_network_status(app);
+	set_status(app, "Disconnected from Wi-Fi.");
+}
+
+static void on_wifi_forget_clicked(GtkButton *btn, gpointer data)
+{
+	AppState *app = data;
+	(void)btn;
+	GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(app->wifi_tree));
+	GtkTreeModel *model = NULL;
+	GtkTreeIter iter;
+
+	if (!gtk_tree_selection_get_selected(sel, &model, &iter))
+		return;
+
+	char *ssid = NULL;
+	gtk_tree_model_get(model, &iter, WIFI_COL_SSID, &ssid, -1);
+	if (!ssid || !ssid[0]) {
+		g_free(ssid);
+		return;
+	}
+
+	char msg[192];
+	snprintf(msg, sizeof(msg), "Remove saved credentials for \"%s\"?", ssid);
+	if (show_confirm_dialog(app->window, "Forget Wi-Fi Network?", msg)) {
+		if (app->wifi_connected_ssid[0] && strcmp(app->wifi_connected_ssid, ssid) == 0) {
+			if (!wifi_run_mgr("disconnect", app->wifi_iface))
+				wifi_stop_daemons(app->wifi_iface);
+		}
+		wpa_conf_update_network(ssid, NULL, NULL, FALSE, TRUE);
+		refresh_wifi_status(app);
+		wifi_start_scan(app);
+		set_status(app, "Saved Wi-Fi network removed.");
+	}
+	g_free(ssid);
+}
+
+static gboolean on_wifi_enable_switch_set(GtkSwitch *sw, gboolean state, gpointer data)
+{
+	AppState *app = data;
+	(void)sw;
+	if (app->wifi_updating_ui || !app->wifi_iface[0])
+		return FALSE;
+
+	if (state) {
+		wifi_set_iface_up(app->wifi_iface, TRUE);
+		set_status(app, "Wi-Fi interface enabled.");
+		refresh_wifi_status(app);
+		wifi_start_scan(app);
+	} else {
+		if (app->wifi_conn_poll_id) {
+			g_source_remove(app->wifi_conn_poll_id);
+			app->wifi_conn_poll_id = 0;
+		}
+		wifi_cancel_scan(app);
+		if (!wifi_run_mgr("down", app->wifi_iface)) {
+			wifi_stop_daemons(app->wifi_iface);
+			wifi_set_iface_up(app->wifi_iface, FALSE);
+		}
+		gtk_list_store_clear(app->wifi_store);
+		refresh_wifi_status(app);
+		refresh_network_status(app);
+		set_status(app, "Wi-Fi interface disabled.");
+	}
+	return FALSE;
+}
+
+static gboolean on_wifi_auto_switch_set(GtkSwitch *sw, gboolean state, gpointer data)
+{
+	AppState *app = data;
+	(void)sw;
+	conf_set_value("WIFI_AUTO", state ? "1" : "0");
+	if (app->wifi_iface[0])
+		conf_set_value("WIFI_IFACE", app->wifi_iface);
+	set_status(app, state ? "Wi-Fi will auto-connect on boot."
+			      : "Wi-Fi auto-connect on boot disabled.");
+	return FALSE;
+}
+
+static void on_wifi_iface_changed(GtkComboBox *cb, gpointer data)
+{
+	AppState *app = data;
+	if (app->wifi_updating_ui)
+		return;
+	const char *id = gtk_combo_box_get_active_id(cb);
+	if (id && id[0]) {
+		snprintf(app->wifi_iface, sizeof(app->wifi_iface), "%s", id);
+		refresh_wifi_status(app);
+	}
+}
+
+static void on_wifi_scan_clicked(GtkButton *btn, gpointer data)
+{
+	(void)btn;
+	wifi_start_scan(data);
+}
+
+static void on_wifi_refresh_clicked(GtkButton *btn, gpointer data)
+{
+	AppState *app = data;
+	(void)btn;
+	wifi_refresh_interfaces_visibility(app);
+	refresh_wifi_status(app);
+	set_status(app, "Wi-Fi status refreshed.");
+}
+
+static void on_wifi_install_tools_clicked(GtkButton *btn, gpointer data)
+{
+	AppState *app = data;
+	(void)btn;
+	run_shell_log_dialog(app, "Install Wi-Fi Tools (opkg)",
+			     "opkg update && opkg install wpa-supplicant iw wireless-regdb 2>&1");
+	refresh_wifi_status(app);
+}
+
+static void on_wifi_selection_changed(GtkTreeSelection *sel, gpointer data)
+{
+	(void)sel;
+	wifi_update_selection_buttons(data);
+}
+
+static void wifi_refresh_interfaces_visibility(AppState *app)
+{
+	GPtrArray *ifaces = detect_wifi_interfaces();
+	gboolean has_wifi = (ifaces->len > 0);
+	GString *sig = g_string_new("");
+	for (guint i = 0; i < ifaces->len; i++) {
+		if (i > 0)
+			g_string_append_c(sig, ',');
+		g_string_append(sig, ifaces->pdata[i]);
+	}
+	snprintf(app->wifi_ifaces_sig, sizeof(app->wifi_ifaces_sig), "%s", sig->str);
+	g_string_free(sig, TRUE);
+
+	app->wifi_updating_ui = TRUE;
+	gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(app->wifi_iface_combo));
+	for (guint i = 0; i < ifaces->len; i++) {
+		const char *ifn = ifaces->pdata[i];
+		gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(app->wifi_iface_combo), ifn, ifn);
+	}
+
+	if (has_wifi) {
+		char saved_if[32] = "";
+		conf_get_value("WIFI_IFACE", saved_if, sizeof(saved_if));
+		if (app->wifi_iface[0] &&
+		    gtk_combo_box_set_active_id(GTK_COMBO_BOX(app->wifi_iface_combo), app->wifi_iface)) {
+			/* keep current selection */
+		} else if (saved_if[0] &&
+			   gtk_combo_box_set_active_id(GTK_COMBO_BOX(app->wifi_iface_combo), saved_if)) {
+			snprintf(app->wifi_iface, sizeof(app->wifi_iface), "%s", saved_if);
+		} else {
+			gtk_combo_box_set_active(GTK_COMBO_BOX(app->wifi_iface_combo), 0);
+			snprintf(app->wifi_iface, sizeof(app->wifi_iface), "%s", (char *)ifaces->pdata[0]);
+		}
+	} else {
+		wifi_cancel_scan(app);
+		if (app->wifi_conn_poll_id) {
+			g_source_remove(app->wifi_conn_poll_id);
+			app->wifi_conn_poll_id = 0;
+		}
+		if (app->wifi_store)
+			gtk_list_store_clear(app->wifi_store);
+		app->wifi_iface[0] = '\0';
+		app->wifi_connected_ssid[0] = '\0';
+		if (app->main_stack &&
+		    g_strcmp0(gtk_stack_get_visible_child_name(GTK_STACK(app->main_stack)), "wifi") == 0)
+			gtk_stack_set_visible_child_name(GTK_STACK(app->main_stack), "network");
+	}
+	app->wifi_updating_ui = FALSE;
+
+	if (app->wifi_page_sw)
+		gtk_widget_set_visible(app->wifi_page_sw, has_wifi);
+	if (has_wifi)
+		refresh_wifi_status(app);
+
+	g_ptr_array_free(ifaces, TRUE);
+}
+
+static gboolean wifi_hotplug_timer_cb(gpointer data)
+{
+	AppState *app = data;
+	GPtrArray *ifaces = detect_wifi_interfaces();
+	GString *sig = g_string_new("");
+	for (guint i = 0; i < ifaces->len; i++) {
+		if (i > 0)
+			g_string_append_c(sig, ',');
+		g_string_append(sig, ifaces->pdata[i]);
+	}
+	gboolean changed = (strcmp(sig->str, app->wifi_ifaces_sig) != 0);
+	g_string_free(sig, TRUE);
+	g_ptr_array_free(ifaces, TRUE);
+
+	if (changed) {
+		wifi_refresh_interfaces_visibility(app);
+		refresh_network_status(app);
+		set_status(app, app->wifi_iface[0]
+				? "Wi-Fi adapter detected."
+				: "Wi-Fi adapter removed.");
+	}
+	return G_SOURCE_CONTINUE;
+}
+
+static GtkWidget *build_wifi_page(AppState *app)
+{
+	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+	gtk_container_set_border_width(GTK_CONTAINER(box), 16);
+
+	/* Missing tools banner (auto-hidden when wpa_supplicant is present) */
+	app->wifi_tools_banner = make_card_box();
+	GtkWidget *b_hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+	gtk_container_set_border_width(GTK_CONTAINER(b_hbox), 12);
+	GtkWidget *b_lbl = gtk_label_new(
+		"Wi-Fi tools (wpa-supplicant / iw) are not installed yet.");
+	gtk_widget_set_halign(b_lbl, GTK_ALIGN_START);
+	gtk_label_set_line_wrap(GTK_LABEL(b_lbl), TRUE);
+	GtkWidget *inst_btn = gtk_button_new_with_label("Install Wi-Fi Tools (opkg)");
+	gtk_style_context_add_class(gtk_widget_get_style_context(inst_btn), "suggested-action");
+	g_signal_connect(inst_btn, "clicked", G_CALLBACK(on_wifi_install_tools_clicked), app);
+	gtk_box_pack_start(GTK_BOX(b_hbox), b_lbl, TRUE, TRUE, 0);
+	gtk_box_pack_end(GTK_BOX(b_hbox), inst_btn, FALSE, FALSE, 0);
+	gtk_container_add(GTK_CONTAINER(app->wifi_tools_banner), b_hbox);
+	gtk_box_pack_start(GTK_BOX(box), app->wifi_tools_banner, FALSE, FALSE, 0);
+
+	/* Card 1: Wi-Fi Status & Controls */
+	gtk_box_pack_start(GTK_BOX(box), make_section_title("Wi-Fi Status"), FALSE, FALSE, 0);
+	GtkWidget *card0 = make_card_box();
+	GtkWidget *v0 = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+	gtk_container_set_border_width(GTK_CONTAINER(v0), 14);
+
+	GtkWidget *g0 = gtk_grid_new();
+	gtk_grid_set_row_spacing(GTK_GRID(g0), 8);
+	gtk_grid_set_column_spacing(GTK_GRID(g0), 12);
+
+	app->wifi_iface_combo = gtk_combo_box_text_new();
+	gtk_widget_set_hexpand(app->wifi_iface_combo, TRUE);
+	g_signal_connect(app->wifi_iface_combo, "changed", G_CALLBACK(on_wifi_iface_changed), app);
+
+	app->wifi_enable_switch = gtk_switch_new();
+	gtk_widget_set_halign(app->wifi_enable_switch, GTK_ALIGN_END);
+	g_signal_connect(app->wifi_enable_switch, "state-set",
+			 G_CALLBACK(on_wifi_enable_switch_set), app);
+
+	app->wifi_auto_switch = gtk_switch_new();
+	gtk_widget_set_halign(app->wifi_auto_switch, GTK_ALIGN_END);
+	char auto_val[16] = "1";
+	conf_get_value("WIFI_AUTO", auto_val, sizeof(auto_val));
+	gtk_switch_set_active(GTK_SWITCH(app->wifi_auto_switch), strcmp(auto_val, "0") != 0);
+	g_signal_connect(app->wifi_auto_switch, "state-set",
+			 G_CALLBACK(on_wifi_auto_switch_set), app);
+
+	gtk_grid_attach(GTK_GRID(g0), make_row_label("Wireless Interface"), 0, 0, 1, 1);
+	gtk_grid_attach(GTK_GRID(g0), app->wifi_iface_combo, 1, 0, 1, 1);
+	gtk_grid_attach(GTK_GRID(g0), make_row_label("Wi-Fi Enabled"), 0, 1, 1, 1);
+	gtk_grid_attach(GTK_GRID(g0), app->wifi_enable_switch, 1, 1, 1, 1);
+	gtk_grid_attach(GTK_GRID(g0), make_row_label("Auto-Connect on Boot"), 0, 2, 1, 1);
+	gtk_grid_attach(GTK_GRID(g0), app->wifi_auto_switch, 1, 2, 1, 1);
+
+	gtk_box_pack_start(GTK_BOX(v0), g0, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(v0), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 2);
+
+	GtkWidget *st_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+	app->wifi_status_label = gtk_label_new("Checking Wi-Fi interface...");
+	gtk_widget_set_halign(app->wifi_status_label, GTK_ALIGN_START);
+	gtk_label_set_selectable(GTK_LABEL(app->wifi_status_label), TRUE);
+
+	GtkWidget *st_btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+	GtkWidget *wref_btn = gtk_button_new_with_label("Refresh");
+	g_signal_connect(wref_btn, "clicked", G_CALLBACK(on_wifi_refresh_clicked), app);
+	app->wifi_disconnect_btn = gtk_button_new_with_label("Disconnect");
+	gtk_widget_set_sensitive(app->wifi_disconnect_btn, FALSE);
+	g_signal_connect(app->wifi_disconnect_btn, "clicked",
+			 G_CALLBACK(on_wifi_disconnect_clicked), app);
+	gtk_box_pack_start(GTK_BOX(st_btns), wref_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(st_btns), app->wifi_disconnect_btn, FALSE, FALSE, 0);
+
+	gtk_box_pack_start(GTK_BOX(st_row), app->wifi_status_label, TRUE, TRUE, 0);
+	gtk_box_pack_end(GTK_BOX(st_row), st_btns, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(v0), st_row, FALSE, FALSE, 0);
+
+	gtk_container_add(GTK_CONTAINER(card0), v0);
+	gtk_box_pack_start(GTK_BOX(box), card0, FALSE, FALSE, 0);
+
+	/* Card 2: Available Wi-Fi Networks */
+	app->wifi_controls_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+	gtk_box_pack_start(GTK_BOX(app->wifi_controls_box),
+			   make_section_title("Available Networks"), FALSE, FALSE, 0);
+
+	GtkWidget *card1 = make_card_box();
+	GtkWidget *v1 = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+	gtk_container_set_border_width(GTK_CONTAINER(v1), 12);
+
+	GtkWidget *tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	app->wifi_scan_btn = gtk_button_new_with_label("Scan Networks");
+	gtk_style_context_add_class(gtk_widget_get_style_context(app->wifi_scan_btn), "suggested-action");
+	g_signal_connect(app->wifi_scan_btn, "clicked", G_CALLBACK(on_wifi_scan_clicked), app);
+
+	app->wifi_connect_btn = gtk_button_new_with_label("Connect...");
+	gtk_widget_set_sensitive(app->wifi_connect_btn, FALSE);
+	g_signal_connect(app->wifi_connect_btn, "clicked", G_CALLBACK(on_wifi_connect_clicked), app);
+
+	GtkWidget *hidden_btn = gtk_button_new_with_label("Hidden Network...");
+	g_signal_connect(hidden_btn, "clicked", G_CALLBACK(on_wifi_hidden_clicked), app);
+
+	app->wifi_forget_btn = gtk_button_new_with_label("Forget");
+	gtk_widget_set_sensitive(app->wifi_forget_btn, FALSE);
+	g_signal_connect(app->wifi_forget_btn, "clicked", G_CALLBACK(on_wifi_forget_clicked), app);
+
+	gtk_box_pack_start(GTK_BOX(tb), app->wifi_scan_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(tb), app->wifi_connect_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(tb), hidden_btn, FALSE, FALSE, 0);
+	gtk_box_pack_end(GTK_BOX(tb), app->wifi_forget_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(v1), tb, FALSE, FALSE, 0);
+
+	app->wifi_store = gtk_list_store_new(WIFI_N_COLS,
+					     G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING,
+					     G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT,
+					     G_TYPE_BOOLEAN, G_TYPE_BOOLEAN);
+	app->wifi_tree = gtk_tree_view_new_with_model(GTK_TREE_MODEL(app->wifi_store));
+	gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app->wifi_tree), TRUE);
+	g_signal_connect(app->wifi_tree, "row-activated",
+			 G_CALLBACK(on_wifi_row_activated), app);
+	GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(app->wifi_tree));
+	g_signal_connect(sel, "changed", G_CALLBACK(on_wifi_selection_changed), app);
+
+	const char *col_titles[] = { "Network (SSID)", "Security", "Band", "Signal", "Status" };
+	for (int c = 0; c < 5; c++) {
+		GtkCellRenderer *ren = gtk_cell_renderer_text_new();
+		GtkTreeViewColumn *col = gtk_tree_view_column_new_with_attributes(
+			col_titles[c], ren, "text", c, NULL);
+		if (c == 0)
+			gtk_tree_view_column_set_expand(col, TRUE);
+		gtk_tree_view_column_set_resizable(col, TRUE);
+		gtk_tree_view_append_column(GTK_TREE_VIEW(app->wifi_tree), col);
+	}
+
+	GtkWidget *sw = gtk_scrolled_window_new(NULL, NULL);
+	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sw),
+				       GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+	gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(sw), 200);
+	gtk_container_add(GTK_CONTAINER(sw), app->wifi_tree);
+	gtk_box_pack_start(GTK_BOX(v1), sw, TRUE, TRUE, 0);
+
+	gtk_container_add(GTK_CONTAINER(card1), v1);
+	gtk_box_pack_start(GTK_BOX(app->wifi_controls_box), card1, TRUE, TRUE, 0);
+	gtk_box_pack_start(GTK_BOX(box), app->wifi_controls_box, TRUE, TRUE, 0);
+
 	return box;
 }
 
@@ -1733,8 +3332,18 @@ static void refresh_system_info(AppState *app)
 	/* IP */
 	char ip[64], mac[64], state[32];
 	get_eth0_summary(ip, sizeof(ip), mac, sizeof(mac), state, sizeof(state));
-	snprintf(buf, sizeof(buf), "%s (%s)", ip, mac);
-	gtk_label_set_text(GTK_LABEL(app->sys_ip_val), buf);
+	GString *net_s = g_string_new("");
+	g_string_append_printf(net_s, "eth0: %s (%s)", ip, mac);
+	GPtrArray *wifis = detect_wifi_interfaces();
+	for (guint i = 0; i < wifis->len; i++) {
+		const char *wif = wifis->pdata[i];
+		char wip[64], wmac[64], wstate[32];
+		get_iface_summary(wif, wip, sizeof(wip), wmac, sizeof(wmac), wstate, sizeof(wstate));
+		g_string_append_printf(net_s, "\n%s: %s (%s)", wif, wip, wmac);
+	}
+	g_ptr_array_free(wifis, TRUE);
+	gtk_label_set_text(GTK_LABEL(app->sys_ip_val), net_s->str);
+	g_string_free(net_s, TRUE);
 }
 
 static gboolean set_root_password(const char *pw)
@@ -1873,11 +3482,10 @@ static void opkg_done_cb(GPid pid, gint status, gpointer data)
 	gtk_widget_set_sensitive(ctx->close_btn, TRUE);
 }
 
-static void on_opkg_update_clicked(GtkButton *btn, gpointer data)
+static void run_shell_log_dialog(AppState *app, const char *title, const char *shell_cmd)
 {
-	AppState *app = data;
 	GtkWidget *dlg = gtk_dialog_new();
-	gtk_window_set_title(GTK_WINDOW(dlg), "Package Feed Update (opkg update)");
+	gtk_window_set_title(GTK_WINDOW(dlg), title);
 	gtk_window_set_transient_for(GTK_WINDOW(dlg), GTK_WINDOW(app->window));
 	gtk_window_set_modal(GTK_WINDOW(dlg), TRUE);
 	gtk_window_set_destroy_with_parent(GTK_WINDOW(dlg), TRUE);
@@ -1901,7 +3509,7 @@ static void on_opkg_update_clicked(GtkButton *btn, gpointer data)
 	gtk_widget_show_all(dlg);
 
 	int out_fd = -1;
-	const char *argv[] = { "/bin/sh", "-c", "opkg update 2>&1", NULL };
+	const char *argv[] = { "/bin/sh", "-c", shell_cmd, NULL };
 	if (g_spawn_async_with_pipes(NULL, (char **)argv, NULL,
 				     G_SPAWN_DO_NOT_REAP_CHILD,
 				     NULL, NULL, &ctx->pid, NULL, &out_fd, NULL, NULL)) {
@@ -1913,7 +3521,7 @@ static void on_opkg_update_clicked(GtkButton *btn, gpointer data)
 						  opkg_io_cb, ctx);
 		ctx->child_watch_id = g_child_watch_add(ctx->pid, opkg_done_cb, ctx);
 	} else {
-		gtk_text_buffer_set_text(ctx->buf, "Failed to launch opkg update.\n", -1);
+		gtk_text_buffer_set_text(ctx->buf, "Failed to launch command.\n", -1);
 		gtk_widget_set_sensitive(ctx->close_btn, TRUE);
 	}
 
@@ -1930,13 +3538,23 @@ static void on_opkg_update_clicked(GtkButton *btn, gpointer data)
 	g_free(ctx);
 }
 
+static void on_opkg_update_clicked(GtkButton *btn, gpointer data)
+{
+	(void)btn;
+	run_shell_log_dialog(data, "Package Feed Update (opkg update)", "opkg update 2>&1");
+}
+
 static void on_restart_desktop_clicked(GtkButton *btn, gpointer data)
 {
 	AppState *app = data;
 	if (!show_confirm_dialog(app->window, "Restart X11 Desktop?",
 				 "All open graphical applications will close and the desktop will restart."))
 		return;
-	const char *argv[] = { "/etc/init.d/S90desktop", "restart", NULL };
+	const char *argv[] = {
+		"/bin/sh", "-c",
+		"setsid /etc/init.d/S90desktop restart >/dev/null 2>&1 &",
+		NULL
+	};
 	g_spawn_async(NULL, (char **)argv, NULL,
 		      G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
 		      NULL, NULL, NULL, NULL);
@@ -2142,6 +3760,7 @@ int main(int argc, char **argv)
 	GtkWidget *main_hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 
 	GtkWidget *stack = gtk_stack_new();
+	app.main_stack = stack;
 	gtk_stack_set_transition_type(GTK_STACK(stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
 	gtk_stack_set_transition_duration(GTK_STACK(stack), 120);
 
@@ -2149,6 +3768,11 @@ int main(int argc, char **argv)
 			     "display", "Display");
 	gtk_stack_add_titled(GTK_STACK(stack), wrap_scrolled(build_network_page(&app)),
 			     "network", "Network");
+	GtkWidget *wifi_inner = build_wifi_page(&app);
+	app.wifi_page_sw = wrap_scrolled(wifi_inner);
+	gtk_widget_show_all(wifi_inner);
+	gtk_widget_set_no_show_all(app.wifi_page_sw, TRUE);
+	gtk_stack_add_titled(GTK_STACK(stack), app.wifi_page_sw, "wifi", "Wi-Fi");
 	gtk_stack_add_titled(GTK_STACK(stack), wrap_scrolled(build_datetime_page(&app)),
 			     "datetime", "Date & Time");
 	gtk_stack_add_titled(GTK_STACK(stack), wrap_scrolled(build_audio_input_page(&app)),
@@ -2174,9 +3798,16 @@ int main(int argc, char **argv)
 
 	gtk_container_add(GTK_CONTAINER(app.window), root_vbox);
 	gtk_widget_show_all(app.window);
+	wifi_refresh_interfaces_visibility(&app);
+	app.wifi_hotplug_id = g_timeout_add_seconds(2, wifi_hotplug_timer_cb, &app);
 
 	gtk_main();
 
+	wifi_cancel_scan(&app);
+	if (app.wifi_hotplug_id)
+		g_source_remove(app.wifi_hotplug_id);
+	if (app.wifi_conn_poll_id)
+		g_source_remove(app.wifi_conn_poll_id);
 	if (app.status_clear_id)
 		g_source_remove(app.status_clear_id);
 	if (app.clock_timer_id)

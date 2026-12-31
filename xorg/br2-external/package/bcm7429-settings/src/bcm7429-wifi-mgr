@@ -1,0 +1,331 @@
+#!/bin/sh
+# BCM7429 lightweight Wi-Fi connection, hotplug & auth-watchdog manager
+# Managed stack: eudev hotplug + wpa_supplicant + wpa_cli -a + udhcpc
+
+CONF="/etc/bcm7429-settings.conf"
+WPA_CONF="/etc/wpa_supplicant/wpa_supplicant.conf"
+ACTION_SCRIPT="/usr/sbin/bcm7429-wifi-action"
+CTRL_DIR="/var/run/wpa_supplicant"
+
+is_wifi_iface() {
+    [ -n "$1" ] || return 1
+    [ -d "/sys/class/net/$1/wireless" ] || [ -d "/sys/class/net/$1/phy80211" ]
+}
+
+set_state() {
+    # $1 = iface, $2 = state (e.g. CONNECTING, CONNECTED|ssid, AUTH_FAILED|reason, DISCONNECTED, DISABLED)
+    printf '%s\n' "$2" > "/var/run/bcm7429-wifi-${1}.state" 2>/dev/null || true
+}
+
+kill_pidfile() {
+    if [ -f "$1" ]; then
+        pid="$(cat "$1" 2>/dev/null)"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill "$pid" 2>/dev/null || true
+            sleep 0.2 2>/dev/null || true
+            kill -9 "$pid" 2>/dev/null || true
+        fi
+        rm -f "$1"
+    fi
+}
+
+kill_matching_iface_procs() {
+    # $1 = prog substring, $2 = iface
+    for pid in $(ps | awk -v p="$1" -v i="$2" 'index($0, p) && index($0, i) { print $1 }'); do
+        [ "$pid" = "$$" ] && continue
+        kill "$pid" 2>/dev/null || true
+    done
+}
+
+iface_up() {
+    ifconfig "$1" up 2>/dev/null || ip link set "$1" up 2>/dev/null || true
+}
+
+iface_down() {
+    ifconfig "$1" 0.0.0.0 2>/dev/null || true
+    ip addr flush dev "$1" 2>/dev/null || true
+    ifconfig "$1" down 2>/dev/null || ip link set "$1" down 2>/dev/null || true
+}
+
+ensure_wpa_conf() {
+    if [ ! -f "$WPA_CONF" ]; then
+        mkdir -p "$(dirname "$WPA_CONF")"
+        cat > "$WPA_CONF" <<'EOF'
+ctrl_interface=/var/run/wpa_supplicant
+update_config=1
+EOF
+        chmod 600 "$WPA_CONF"
+    fi
+    # Migrate legacy /etc/wpa_supplicant.conf networks once if standard config has none
+    if ! grep -q 'network=' "$WPA_CONF" 2>/dev/null && \
+       [ -f /etc/wpa_supplicant.conf ] && \
+       grep -q 'network=' /etc/wpa_supplicant.conf 2>/dev/null; then
+        awk '
+            /^[[:space:]]*ctrl_interface=/ { next }
+            /^[[:space:]]*update_config=/ { next }
+            { print }
+        ' /etc/wpa_supplicant.conf >> "$WPA_CONF"
+        chmod 600 "$WPA_CONF"
+    fi
+}
+
+wpa_is_running() {
+    pidf="/var/run/wpa_supplicant-${1}.pid"
+    if [ -f "$pidf" ]; then
+        pid="$(cat "$pidf" 2>/dev/null)"
+        [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ -S "${CTRL_DIR}/${1}" ] && return 0
+    fi
+    return 1
+}
+
+stop_iface() {
+    iface="$1"
+    [ -n "$iface" ] || return 0
+    kill_pidfile "/var/run/bcm7429-wifi-watch-${iface}.pid"
+    kill_pidfile "/var/run/wpa_cli-${iface}.pid"
+    kill_pidfile "/var/run/udhcpc.${iface}.pid"
+    if [ -S "${CTRL_DIR}/${iface}" ] && command -v wpa_cli >/dev/null 2>&1; then
+        wpa_cli -i "$iface" terminate >/dev/null 2>&1 || true
+    fi
+    kill_pidfile "/var/run/wpa_supplicant-${iface}.pid"
+    kill_matching_iface_procs "wpa_cli" "$iface"
+    kill_matching_iface_procs "wpa_supplicant" "$iface"
+    kill_matching_iface_procs "udhcpc" "$iface"
+    rm -f "${CTRL_DIR}/${iface}"
+    if [ -d "/sys/class/net/${iface}" ]; then
+        ifconfig "$iface" 0.0.0.0 2>/dev/null || true
+        ip addr flush dev "$iface" 2>/dev/null || true
+    fi
+    set_state "$iface" "DISCONNECTED"
+}
+
+start_iface() {
+    iface="$1"
+    is_wifi_iface "$iface" || return 1
+    command -v wpa_supplicant >/dev/null 2>&1 || return 1
+
+    ensure_wpa_conf
+    mkdir -p "$CTRL_DIR"
+    iface_up "$iface"
+
+    if wpa_is_running "$iface"; then
+        wpa_cli -i "$iface" reconfigure >/dev/null 2>&1 || true
+    else
+        kill_pidfile "/var/run/wpa_cli-${iface}.pid"
+        kill_pidfile "/var/run/wpa_supplicant-${iface}.pid"
+        kill_matching_iface_procs "wpa_cli" "$iface"
+        kill_matching_iface_procs "wpa_supplicant" "$iface"
+        rm -f "${CTRL_DIR}/${iface}"
+        wpa_supplicant -B -D nl80211 -i "$iface" -c "$WPA_CONF" \
+            -P "/var/run/wpa_supplicant-${iface}.pid" >/dev/null 2>&1 || \
+        wpa_supplicant -B -i "$iface" -c "$WPA_CONF" \
+            -P "/var/run/wpa_supplicant-${iface}.pid" >/dev/null 2>&1 || return 1
+
+        # Wait briefly for control socket
+        i=0
+        while [ "$i" -lt 20 ] && [ ! -S "${CTRL_DIR}/${iface}" ]; do
+            sleep 0.1 2>/dev/null || sleep 1
+            i=$((i + 1))
+        done
+    fi
+
+    # Start persistent wpa_cli -a action daemon for auto-DHCP & reconnect handling
+    act_pidf="/var/run/wpa_cli-${iface}.pid"
+    need_act=1
+    if [ -f "$act_pidf" ]; then
+        apid="$(cat "$act_pidf" 2>/dev/null)"
+        [ -n "$apid" ] && kill -0 "$apid" 2>/dev/null && need_act=0
+    fi
+    if [ "$need_act" -eq 1 ] && [ -x "$ACTION_SCRIPT" ] && command -v wpa_cli >/dev/null 2>&1; then
+        wpa_cli -B -i "$iface" -a "$ACTION_SCRIPT" -P "$act_pidf" >/dev/null 2>&1 || true
+    fi
+
+    set_state "$iface" "CONNECTING"
+    return 0
+}
+
+# Auth-failure watchdog: listens to live wpa_supplicant events for up to 30s
+# and aborts/disables the failing network immediately on WRONG_KEY or repeated rejects.
+run_watchdog() {
+    iface="$1"
+    pidf="/var/run/bcm7429-wifi-watch-${iface}.pid"
+    echo "$$" > "$pidf"
+    trap 'rm -f "$pidf"; exit 0' INT TERM EXIT
+
+    [ -S "${CTRL_DIR}/${iface}" ] || exit 0
+    command -v wpa_cli >/dev/null 2>&1 || exit 0
+
+    assoc_rejects=0
+    (sleep 30) | wpa_cli -i "$iface" 2>/dev/null | while IFS= read -r line; do
+        case "$line" in
+            *"CTRL-EVENT-CONNECTED"*)
+                exit 0
+                ;;
+            *"CTRL-EVENT-SSID-TEMP-DISABLED"*)
+                net_id="$(printf '%s\n' "$line" | sed -n 's/.*id=\([0-9][0-9]*\).*/\1/p')"
+                case "$line" in
+                    *WRONG_KEY*|*AUTH_FAILED*)
+                        [ -n "$net_id" ] && wpa_cli -i "$iface" disable_network "$net_id" >/dev/null 2>&1 || true
+                        set_state "$iface" "AUTH_FAILED|Authentication failed (wrong password)"
+                        exit 0
+                        ;;
+                    *CONN_FAILED*)
+                        [ -n "$net_id" ] && wpa_cli -i "$iface" disable_network "$net_id" >/dev/null 2>&1 || true
+                        set_state "$iface" "AUTH_FAILED|Connection failed (AP rejected association)"
+                        exit 0
+                        ;;
+                esac
+                ;;
+            *"pre-shared key may be incorrect"*|*"4-Way Handshake failed"*)
+                wpa_cli -i "$iface" disable_network all >/dev/null 2>&1 || true
+                set_state "$iface" "AUTH_FAILED|Authentication failed (wrong password)"
+                exit 0
+                ;;
+            *"CTRL-EVENT-ASSOC-REJECT"*)
+                assoc_rejects=$((assoc_rejects + 1))
+                if [ "$assoc_rejects" -ge 2 ]; then
+                    wpa_cli -i "$iface" disable_network all >/dev/null 2>&1 || true
+                    set_state "$iface" "AUTH_FAILED|Access point rejected association"
+                    exit 0
+                fi
+                ;;
+        esac
+    done
+}
+
+connect_iface() {
+    iface="$1"
+    is_wifi_iface "$iface" || return 1
+    kill_pidfile "/var/run/bcm7429-wifi-watch-${iface}.pid"
+    kill_pidfile "/var/run/udhcpc.${iface}.pid"
+    kill_matching_iface_procs "udhcpc" "$iface"
+    start_iface "$iface" || return 1
+
+    # Enable all saved networks (highest priority=10 network is picked first) & reconnect
+    wpa_cli -i "$iface" enable_network all >/dev/null 2>&1 || true
+    wpa_cli -i "$iface" reassociate >/dev/null 2>&1 || true
+    set_state "$iface" "CONNECTING"
+
+    setsid "$0" watchdog "$iface" </dev/null >/dev/null 2>&1 &
+    return 0
+}
+
+disconnect_iface() {
+    iface="$1"
+    [ -n "$iface" ] || return 0
+    stop_iface "$iface"
+    # Keep link UP so scanning still works while disconnected
+    is_wifi_iface "$iface" && iface_up "$iface"
+    set_state "$iface" "DISCONNECTED"
+}
+
+down_iface() {
+    iface="$1"
+    [ -n "$iface" ] || return 0
+    stop_iface "$iface"
+    is_wifi_iface "$iface" && iface_down "$iface"
+    set_state "$iface" "DISABLED"
+}
+
+hotplug_add_worker() {
+    iface="$1"
+    lock="/var/run/bcm7429-wifi-${iface}.lock"
+    mkdir "$lock" 2>/dev/null || return 0
+    trap 'rmdir "$lock" 2>/dev/null || true' INT TERM EXIT
+
+    [ -f "$CONF" ] && . "$CONF" 2>/dev/null || true
+    [ "${WIFI_AUTO:-1}" = "0" ] && return 0
+    command -v wpa_supplicant >/dev/null 2>&1 || return 0
+    ensure_wpa_conf
+    grep -q 'network=' "$WPA_CONF" 2>/dev/null || return 0
+
+    # Brief settle for USB Wi-Fi firmware initialization
+    sleep 1
+    is_wifi_iface "$iface" || return 0
+    connect_iface "$iface"
+}
+
+hotplug_remove_worker() {
+    iface="$1"
+    stop_iface "$iface"
+    rm -f "/var/run/bcm7429-wifi-${iface}.state"
+    rmdir "/var/run/bcm7429-wifi-${iface}.lock" 2>/dev/null || true
+}
+
+boot_wifi() {
+    [ -f "$CONF" ] && . "$CONF" 2>/dev/null || true
+    [ "${WIFI_AUTO:-1}" = "0" ] && return 0
+    command -v wpa_supplicant >/dev/null 2>&1 || return 0
+    ensure_wpa_conf
+    grep -q 'network=' "$WPA_CONF" 2>/dev/null || return 0
+
+    # Wait up to 8s for USB dongle if none is present yet at early boot
+    found=""
+    i=0
+    while [ "$i" -lt 8 ]; do
+        for d in /sys/class/net/*; do
+            ifn="$(basename "$d")"
+            if is_wifi_iface "$ifn"; then
+                found="$found $ifn"
+            fi
+        done
+        [ -n "$found" ] && break
+        sleep 1
+        i=$((i + 1))
+    done
+
+    for ifn in $found; do
+        hotplug_add_worker "$ifn" &
+    done
+}
+
+case "${1:-}" in
+    start)
+        start_iface "$2"
+        ;;
+    stop)
+        stop_iface "$2"
+        ;;
+    connect)
+        connect_iface "$2"
+        ;;
+    disconnect)
+        disconnect_iface "$2"
+        ;;
+    down)
+        down_iface "$2"
+        ;;
+    watchdog)
+        run_watchdog "$2"
+        ;;
+    hotplug-add)
+        setsid "$0" hotplug-add-worker "$2" </dev/null >/dev/null 2>&1 &
+        ;;
+    hotplug-add-worker)
+        hotplug_add_worker "$2"
+        ;;
+    hotplug-remove)
+        setsid "$0" hotplug-remove-worker "$2" </dev/null >/dev/null 2>&1 &
+        ;;
+    hotplug-remove-worker)
+        hotplug_remove_worker "$2"
+        ;;
+    boot)
+        setsid "$0" boot-worker </dev/null >/dev/null 2>&1 &
+        ;;
+    boot-worker)
+        boot_wifi
+        ;;
+    stop-all)
+        for p in /var/run/wpa_supplicant-*.pid; do
+            [ -f "$p" ] || continue
+            ifn="$(basename "$p" .pid)"
+            ifn="${ifn#wpa_supplicant-}"
+            stop_iface "$ifn"
+        done
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|connect|disconnect|down|hotplug-add|hotplug-remove|boot|stop-all} [iface]"
+        exit 1
+        ;;
+esac

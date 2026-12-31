@@ -1,0 +1,44 @@
+#!/bin/sh
+# wpa_cli -a action hook for automatic DHCP renewal on connect/reconnect
+# and clean route/IP teardown on disconnect.
+# Invoked as: bcm7429-wifi-action <iface> <CONNECTED|DISCONNECTED>
+
+IFACE="$1"
+EVENT="$2"
+UDHCPC_SCRIPT="/usr/sbin/bcm7429-wifi-udhcpc"
+DHCP_PID="/var/run/udhcpc.${IFACE}.pid"
+STATE_FILE="/var/run/bcm7429-wifi-${IFACE}.state"
+
+kill_dhcp() {
+    if [ -f "$DHCP_PID" ]; then
+        pid="$(cat "$DHCP_PID" 2>/dev/null)"
+        [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+        rm -f "$DHCP_PID"
+    fi
+}
+
+case "$EVENT" in
+    CONNECTED)
+        SSID="$(wpa_cli -i "$IFACE" status 2>/dev/null | sed -n 's/^ssid=//p' | head -n 1)"
+        printf 'CONNECTED|%s\n' "$SSID" > "$STATE_FILE" 2>/dev/null || true
+        kill_dhcp
+        if [ -x "$UDHCPC_SCRIPT" ]; then
+            udhcpc -i "$IFACE" -p "$DHCP_PID" -s "$UDHCPC_SCRIPT" -b -R -t 6 -T 2 >/dev/null 2>&1 &
+        else
+            udhcpc -i "$IFACE" -p "$DHCP_PID" -b -R -t 6 -T 2 >/dev/null 2>&1 &
+        fi
+        ;;
+    DISCONNECTED)
+        kill_dhcp
+        if [ -d "/sys/class/net/${IFACE}" ]; then
+            ifconfig "$IFACE" 0.0.0.0 2>/dev/null || true
+            ip addr flush dev "$IFACE" 2>/dev/null || true
+        fi
+        # Preserve AUTH_FAILED state if watchdog already recorded a specific failure
+        cur="$(cat "$STATE_FILE" 2>/dev/null || true)"
+        case "$cur" in
+            AUTH_FAILED*) ;;
+            *) printf 'DISCONNECTED\n' > "$STATE_FILE" 2>/dev/null || true ;;
+        esac
+        ;;
+esac
